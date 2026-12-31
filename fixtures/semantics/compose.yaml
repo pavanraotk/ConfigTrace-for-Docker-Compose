@@ -1,0 +1,35 @@
+services:
+  map:
+    image: example:local
+    env_file:
+      - path: quirks.env
+      - path: not-there.env
+        required: false
+    environment:
+      EMPTY: ""
+      NULL_UNSET:
+      NULL_SET:
+      DEFAULTED: ${NOPE:-fallback}
+      DEFAULT_IF_UNSET: ${BLANK-fallback}
+      DEFAULT_IF_EMPTY: ${BLANK:-fallback}
+      ALT: ${DB_HOST:+alternate}
+      ALT_UNSET: ${NOPE:+alternate}
+      NESTED: ${NOPE:-${DB_HOST}}
+      MISSING: ${NOPE}
+      ESCAPED: $${DB_HOST}
+      BARE: $DB_HOST
+      NUM: 1.50
+      OCT: 0755
+      BOOL: true
+      BIG: 1e3
+      UNDERSCORE: 1_000
+  list:
+    image: example:local
+    environment:
+      - "PLAIN=value=with=equals"
+      - EMPTY=
+      - NULL_UNSET
+      - NULL_SET
+      - INTERP=${DB_HOST}
+      - DUP=one
+      - DUP=two
