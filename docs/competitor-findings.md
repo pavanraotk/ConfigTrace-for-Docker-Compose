@@ -55,10 +55,18 @@ ConfigTrace 0.1.0-SNAPSHOT, in the same IDE with the same fixture:
 | `api` `DB_PASSWORD` | Masked | Winner `common.env:2` |
 | `worker` `LOG_LEVEL` | `INFO` | Winner `common.env:1` |
 
+With a `compose.override.yaml` setting `LOG_LEVEL` to `TRACE` for `api`, the two differ in depth:
+
+- **Compose Config Inspector** listed two sources: winner `compose.override.yaml:4` and overridden `compose.yaml:8`. It
+  left out the `env_file` values. Its Auto button did not pick up the override, which had to be added by hand.
+- **ConfigTrace** merged the override by itself and listed four: the same two, then `api.env:1` and `common.env:1`.
+
+So an override chain between Compose files is not unique to ConfigTrace. A chain that includes `env_file` is.
+
 ConfigTrace covers environment variables only. It does not show the resolved port or the rest of the configuration, and
 does not support profiles.
 
-Not tested in Compose Config Inspector: several Compose files together, profiles, an explicit environment file, search, and what the copy buttons
+Not tested in Compose Config Inspector: profiles, an explicit environment file, search, and what the copy buttons
 put on the clipboard.
 
 ## Is ConfigTrace materially different?
