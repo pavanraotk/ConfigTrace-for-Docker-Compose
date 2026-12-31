@@ -22,6 +22,7 @@ import io.github.pavanraotk.configtrace.compose.core.parser.EnvFileParser;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 /**
  * Works out each service's environment and why every value won.
@@ -38,10 +40,6 @@ import java.util.TreeMap;
  * container receives. A value crosses between them only through an expression or a bare variable name.
  */
 public final class EnvironmentResolver {
-
-    private static final List<String> OVERRIDE_FILES = List.of(
-            "compose.override.yaml", "compose.override.yml",
-            "docker-compose.override.yaml", "docker-compose.override.yml");
 
     private final ResolutionContext context;
     private final SourceReader reader;
@@ -60,25 +58,52 @@ public final class EnvironmentResolver {
 
     private Analysis resolve() {
         TreeMap<String, ServiceEnvironment> services = new TreeMap<>();
-        String composePath = context.composeFile().toString();
-        Optional<String> content = reader.read(context.composeFile());
-        if (content.isEmpty()) {
-            diagnostics.add(Diagnostic.error(Code.MISSING_FILE, "Compose file cannot be read", new SourceLocation(composePath, 1)));
-            return new Analysis(services, diagnostics, false);
-        }
-        for (String name : OVERRIDE_FILES) {
-            if (reader.read(context.projectDirectory().resolve(name)).isPresent()) {
-                diagnostics.add(Diagnostic.warning(Code.UNSUPPORTED,
-                        name + " is not analysed; 'docker compose up' without -f would merge it", new SourceLocation(composePath, 1)));
+        List<ComposeModel> models = new ArrayList<>();
+        for (Path file : context.composeFiles()) {
+            Optional<String> content = reader.read(file);
+            if (content.isEmpty()) {
+                diagnostics.add(Diagnostic.error(
+                        Code.MISSING_FILE, "Compose file cannot be read", new SourceLocation(file.toString(), 1)));
+                return new Analysis(services, diagnostics, false);
             }
+            models.add(ComposeFileParser.parse(file.toString(), content.get(), !models.isEmpty()));
+        }
+        if (context.composeFiles().size() == 1) {
+            Path file = context.composeFiles().getFirst();
+            ComposeFiles.defaultOverride(file, reader).ifPresent(override -> diagnostics.add(Diagnostic.warning(
+                    Code.UNSUPPORTED, override.getFileName() + " is not included; 'docker compose up' without -f would merge it",
+                    new SourceLocation(file.toString(), 1))));
         }
         loadInterpolationInputs();
-        ComposeModel model = ComposeFileParser.parse(composePath, content.get());
-        diagnostics.addAll(model.diagnostics());
-        for (ComposeModel.Service service : model.services()) {
+        models.forEach(model -> diagnostics.addAll(model.diagnostics()));
+        for (ComposeModel.Service service : merge(models)) {
             services.put(service.name(), new ServiceResolver(service).resolve());
         }
-        return new Analysis(services, diagnostics, model.nativeCheckAllowed());
+        return new Analysis(services, diagnostics, models.stream().allMatch(ComposeModel::nativeCheckAllowed));
+    }
+
+    /**
+     * Combines each service's declarations in file order. The environment is merged by variable name and
+     * env_file lists are appended, so keeping every declaration in order is enough for the last to win.
+     */
+    private static Collection<ComposeModel.Service> merge(List<ComposeModel> models) {
+        Map<String, ComposeModel.Service> merged = new LinkedHashMap<>();
+        for (ComposeModel model : models) {
+            for (ComposeModel.Service service : model.services()) {
+                merged.merge(service.name(), service, (earlier, later) -> new ComposeModel.Service(
+                        later.name(),
+                        concat(earlier.envFiles(), later.envFiles()),
+                        concat(earlier.environment(), later.environment()),
+                        concat(earlier.expressions(), later.expressions()),
+                        earlier.environmentComplete() && later.environmentComplete(),
+                        earlier.envFilesComplete() && later.envFilesComplete()));
+            }
+        }
+        return merged.values();
+    }
+
+    private static <T> List<T> concat(List<T> first, List<T> second) {
+        return Stream.concat(first.stream(), second.stream()).toList();
     }
 
     // Layer 1: interpolation inputs
@@ -197,7 +222,7 @@ public final class EnvironmentResolver {
         }
 
         ServiceEnvironment resolve() {
-            service.envFiles().forEach(this::loadEnvFile);
+            distinctEnvFiles().forEach(this::loadEnvFile);
             List<InterpolatedField> fields = evaluateFields(); // Needs env_file names, for gap detection.
             service.environment().forEach(this::addInline);
 
@@ -217,14 +242,26 @@ public final class EnvironmentResolver {
                     certain ? winner.value() : null, winner, List.copyOf(overridden), false);
         }
 
-        private void loadEnvFile(ComposeModel.EnvFileReference reference) {
-            Interpolator.Result pathResult = Interpolator.evaluate(reference.pathTemplate(), EnvironmentResolver.this::interpolationInput);
-            Path path = pathResult.error() == null ? toPath(pathResult.value()) : null;
-            if (path == null) {
-                envFilesComplete = false;
-                diagnostics.add(Diagnostic.error(Code.UNSUPPORTED, "env_file path cannot be determined", reference.location()));
-                return;
+        /** Compose loads a repeated path once: at its first position, with its last options. */
+        private Map<String, ComposeModel.EnvFileReference> distinctEnvFiles() {
+            Map<String, ComposeModel.EnvFileReference> distinct = new LinkedHashMap<>();
+            for (ComposeModel.EnvFileReference reference : service.envFiles()) {
+                Interpolator.Result path = Interpolator.evaluate(
+                        reference.pathTemplate(), EnvironmentResolver.this::interpolationInput);
+                if (path.error() == null && toPath(path.value()) != null) {
+                    // Compared as written: Compose treats a.env and ./a.env as different entries.
+                    distinct.put(path.value(), reference);
+                } else {
+                    envFilesComplete = false;
+                    diagnostics.add(Diagnostic.error(
+                            Code.UNSUPPORTED, "env_file path cannot be determined", reference.location()));
+                }
             }
+            return distinct;
+        }
+
+        private void loadEnvFile(String writtenPath, ComposeModel.EnvFileReference reference) {
+            Path path = toPath(writtenPath);
             Optional<String> content = reader.read(path);
             if (content.isEmpty()) {
                 if (reference.required()) {

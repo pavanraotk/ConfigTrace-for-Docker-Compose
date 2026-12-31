@@ -46,14 +46,18 @@ public final class ComposeFileParser {
     private final String path;
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private boolean nativeCheckAllowed = true;
+    private boolean readable;
     private boolean complete;
+    private final boolean override;
 
-    private ComposeFileParser(String path) {
+    private ComposeFileParser(String path, boolean override) {
         this.path = path;
+        this.override = override;
     }
 
-    public static ComposeModel parse(String path, String content) {
-        return new ComposeFileParser(path).parse(content);
+    /** @param override true for the second and later files, which Compose allows to be empty */
+    public static ComposeModel parse(String path, String content, boolean override) {
+        return new ComposeFileParser(path, override).parse(content);
     }
 
     private ComposeModel parse(String content) {
@@ -61,10 +65,11 @@ public final class ComposeFileParser {
         Node root = load(content);
         if (root instanceof MappingNode mapping) {
             readRoot(mapping, services);
-        } else if (root != null) {
+        } else if (root != null && !(override && isNull(root))) {
+            readable = false;
             diagnostics.add(Diagnostic.error(Code.INVALID_SYNTAX, "Top level is not a mapping", at(root)));
         }
-        return new ComposeModel(services, diagnostics, nativeCheckAllowed && root instanceof MappingNode);
+        return new ComposeModel(services, diagnostics, nativeCheckAllowed && readable);
     }
 
     private Node load(String content) {
@@ -76,6 +81,10 @@ public final class ComposeFileParser {
         try {
             List<Node> documents = new ArrayList<>();
             new Compose(settings).composeAllFromString(content).forEach(documents::add);
+            readable = documents.size() == 1 || (override && documents.isEmpty());
+            if (override && documents.isEmpty()) {
+                return null;
+            }
             if (documents.size() == 1) {
                 return documents.get(0);
             }
@@ -126,7 +135,9 @@ public final class ComposeFileParser {
         boolean environmentComplete = true;
         boolean envFilesComplete = true;
 
-        if (!(tuple.getValueNode() instanceof MappingNode service) || isShared(service)) {
+        if (isNull(tuple.getValueNode())) {
+            // Valid in an override file, where it changes nothing.
+        } else if (!(tuple.getValueNode() instanceof MappingNode service) || isShared(service)) {
             unsupported("Service " + name + " uses an anchor, alias, tag or non-mapping definition", tuple.getKeyNode());
             serviceComplete = false;
         } else {

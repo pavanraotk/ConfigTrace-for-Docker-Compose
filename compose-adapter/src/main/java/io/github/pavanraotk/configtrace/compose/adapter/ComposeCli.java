@@ -42,7 +42,10 @@ public final class ComposeCli {
         for (Path file : context.interpolationFiles()) {
             command.addAll(List.of("--env-file", file.toString()));
         }
-        command.addAll(List.of("-f", context.composeFile().toString(), "config", "--format", "json"));
+        for (Path file : context.composeFiles()) {
+            command.addAll(List.of("-f", file.toString()));
+        }
+        command.addAll(List.of("config", "--format", "json"));
         return command;
     }
 

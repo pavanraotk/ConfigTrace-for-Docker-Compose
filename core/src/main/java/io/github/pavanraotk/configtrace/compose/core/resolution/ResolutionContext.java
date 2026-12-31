@@ -8,15 +8,20 @@ import java.util.stream.Collectors;
 /**
  * The invocation being explained. The same context is given to the resolver and to native Compose.
  *
- * @param composeFile        absolute path of the single Compose file; its folder is the project directory
+ * @param composeFiles       Compose files in merge order, later ones overriding earlier ones; the folder of the
+ *                           first is the project directory, which relative paths in every file start from
  * @param interpolationFiles explicit {@code --env-file} paths, in order; empty means the project's .env, if any
  * @param processEnvironment process variables to simulate; {@code COMPOSE_*} settings are removed so that
  *                           they cannot silently change which files or profiles are used
  */
-public record ResolutionContext(Path composeFile, List<Path> interpolationFiles, Map<String, String> processEnvironment) {
+public record ResolutionContext(
+        List<Path> composeFiles, List<Path> interpolationFiles, Map<String, String> processEnvironment) {
 
     public ResolutionContext {
-        composeFile = composeFile.toAbsolutePath().normalize();
+        if (composeFiles.isEmpty()) {
+            throw new IllegalArgumentException("At least one Compose file is required");
+        }
+        composeFiles = composeFiles.stream().map(p -> p.toAbsolutePath().normalize()).toList();
         interpolationFiles = interpolationFiles.stream().map(p -> p.toAbsolutePath().normalize()).toList();
         processEnvironment = processEnvironment.entrySet().stream()
                 .filter(e -> !e.getKey().startsWith("COMPOSE_"))
@@ -24,12 +29,12 @@ public record ResolutionContext(Path composeFile, List<Path> interpolationFiles,
     }
 
     public Path projectDirectory() {
-        return composeFile.getParent();
+        return composeFiles.getFirst().getParent();
     }
 
     /** Omits the environment so it cannot reach a log by accident. */
     @Override
     public String toString() {
-        return "ResolutionContext " + composeFile;
+        return "ResolutionContext " + composeFiles;
     }
 }

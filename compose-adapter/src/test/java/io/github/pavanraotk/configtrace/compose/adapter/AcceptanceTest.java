@@ -16,6 +16,7 @@ import io.github.pavanraotk.configtrace.compose.core.model.ResolvedVariable;
 import io.github.pavanraotk.configtrace.compose.core.model.ServiceEnvironment;
 import io.github.pavanraotk.configtrace.compose.core.model.ValueState;
 import io.github.pavanraotk.configtrace.compose.core.report.MatrixReport;
+import io.github.pavanraotk.configtrace.compose.core.resolution.ComposeFiles;
 import io.github.pavanraotk.configtrace.compose.core.resolution.EnvironmentResolver;
 import io.github.pavanraotk.configtrace.compose.core.resolution.ResolutionContext;
 import io.github.pavanraotk.configtrace.compose.core.resolution.SourceReader;
@@ -29,6 +30,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -294,8 +296,12 @@ class AcceptanceTest {
         Analysis raw = verifiedYaml("services: {s: {image: x, env_file: [{path: raw.env, format: raw}]}}");
         assertEquals(ValueState.UNKNOWN, variable(raw, "s", "A").state());
 
-        write("compose.override.yaml", "services: {s: {environment: {A: other}}}");
-        assertNotNull(diagnostic(verifiedYaml("services: {s: {image: x, environment: {A: b}}}"), Code.UNSUPPORTED));
+        for (String tagged : List.of("{A: !reset null}", "!override {A: b}")) {
+            write("compose.override.yaml", "services: {s: {environment: " + tagged + "}}");
+            Analysis analysis = verifiedYaml("services: {s: {image: x, environment: {A: b}}}");
+            assertEquals(ValueState.UNKNOWN, variable(analysis, "s", "A").state());
+            assertNotNull(diagnostic(analysis, Code.UNSUPPORTED));
+        }
     }
 
     @Test
@@ -340,6 +346,85 @@ class AcceptanceTest {
         assertNoneVerified(cancelled);
     }
 
+    @Test
+    @DisplayName("O01 Override environment merges by name, across map and list forms")
+    void overrideEnvironment() {
+        String map = "{A: base, K: base, GONE: base, DOT: base}";
+        String list = "[A=base, K=base, GONE=base, DOT=base]";
+        write(".env", "DOT=dotenv\n");
+        for (String base : List.of(map, list)) {
+            for (String override : List.of("{A: over, N: new, GONE: , DOT: }", "[A=over, N=new, GONE, DOT]")) {
+                write("compose.override.yaml", "services:\n  s:\n    environment: " + override + "\n  added: {image: x, environment: {Q: r}}\n");
+                Analysis analysis = verifiedYaml("services: {s: {image: x, environment: " + base + "}}");
+                assertVerified(analysis);
+                assertValue(analysis, "s", "A", "over", "compose.override.yaml:3", "compose.yaml:1");
+                assertValue(analysis, "s", "K", "base", "compose.yaml:1");
+                assertValue(analysis, "s", "DOT", "dotenv", "compose.override.yaml:3", "compose.yaml:1");
+                assertEquals(ValueState.UNSET, variable(analysis, "s", "GONE").state());
+                assertValue(analysis, "added", "Q", "r", "compose.override.yaml:4");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("O02 Override env_file is appended, but never outranks environment")
+    void overrideEnvFiles() {
+        write("a.env", "X=a\nI=file\n");
+        write("b.env", "X=b\nSEEN=${X}\n");
+        write("compose.override.yaml", "services: {s: {env_file: b.env}}");
+        Analysis analysis = verifiedYaml("services: {s: {image: x, env_file: a.env, environment: {I: inline}}}");
+        assertVerified(analysis);
+        assertValue(analysis, "s", "X", "b", "b.env:1", "a.env:1");
+        assertValue(analysis, "s", "I", "inline", "compose.yaml:1", "a.env:2");
+    }
+
+    @Test
+    @DisplayName("O03 A repeated env_file keeps its first position and last options")
+    void repeatedEnvFile() {
+        write("a.env", "X=a\n");
+        write("b.env", "X=b\n");
+        String base = "services: {s: {image: x, env_file: [a.env, b.env%s]}}";
+        assertRepeated(base.formatted(", a.env"), "b");
+        assertRepeated(base.formatted(", ./a.env"), "a");
+        write("compose.override.yaml", "services: {s: {env_file: a.env}}");
+        assertRepeated(base.formatted(""), "b");
+        write("compose.override.yaml", "services: {s: {env_file: [{path: nope.env, required: false}]}}");
+        assertVerified(verifiedYaml("services: {s: {image: x, env_file: nope.env}}"));
+    }
+
+    private void assertRepeated(String yaml, String expected) {
+        Analysis analysis = verifiedYaml(yaml);
+        assertVerified(analysis);
+        assertEquals(expected, variable(analysis, "s", "X").value());
+    }
+
+    @Test
+    @DisplayName("O04 Empty overrides change nothing")
+    void emptyOverrides() {
+        for (String override : List.of("", "# nothing\n", "services: {s: }", "services: {s: {environment: }}")) {
+            write("compose.override.yaml", override);
+            Analysis analysis = verifiedYaml("services: {s: {image: x, environment: {A: base}}}");
+            assertVerified(analysis);
+            assertValue(analysis, "s", "A", "base", "compose.yaml:1");
+        }
+    }
+
+    @Test
+    @DisplayName("O05 Discovery follows Compose, and leaving out an override is reported")
+    void discovery() {
+        write("docker-compose.yml", "services: {}");
+        write("docker-compose.override.yml", "services: {}");
+        write("compose.override.yaml", "services: {}");
+        assertEquals(dir.resolve("compose.override.yaml"),
+                ComposeFiles.defaultOverride(dir.resolve("docker-compose.yml"), READER).orElseThrow());
+        write("compose.yaml", "services: {s: {image: x}}");
+        assertTrue(ComposeFiles.defaultOverride(dir.resolve("docker-compose.yml"), READER).isEmpty());
+
+        Analysis alone = EnvironmentResolver.resolve(
+                new ResolutionContext(List.of(dir.resolve("compose.yaml")), List.of(), Map.of()), READER);
+        assertTrue(diagnostic(alone, Code.UNSUPPORTED).message().contains("compose.override.yaml is not included"));
+    }
+
     // Helpers
 
     private void write(String name, String content) {
@@ -370,10 +455,11 @@ class AcceptanceTest {
 
     /** A minimal environment: docker needs PATH, and HOME to find its compose plugin. */
     private static ResolutionContext context(Path file, List<Path> envFiles, Map<String, String> process) {
+        List<Path> files = Stream.concat(Stream.of(file), ComposeFiles.defaultOverride(file, READER).stream()).toList();
         Map<String, String> environment = new HashMap<>(process);
         environment.put("PATH", System.getenv("PATH"));
         environment.put("HOME", System.getProperty("user.home"));
-        return new ResolutionContext(file, envFiles, environment);
+        return new ResolutionContext(files, envFiles, environment);
     }
 
     private static ResolvedVariable variable(Analysis analysis, String service, String name) {
