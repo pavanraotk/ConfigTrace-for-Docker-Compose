@@ -100,7 +100,17 @@ class AcceptanceTest {
         assertNoMismatch(analysis);
         List<String> unknown = analysis.services().values().stream().flatMap(s -> s.variables().values().stream())
                 .filter(v -> !v.verified()).map(ResolvedVariable::name).toList();
-        assertEquals(List.of("BIG", "NUM", "OCT", "TS", "UNDERSCORE"), unknown);
+        assertEquals(List.of("BIG", "NUM", "OCT", "UNDERSCORE"), unknown);
+    }
+
+    @Test
+    @DisplayName("T18 An unquoted date is never verified, whether Compose rewrites or rejects it")
+    void unquotedDate() {
+        Analysis analysis = verifiedYaml("services: {s: {image: x, environment: {TS: 2024-01-01}}}");
+        assertEquals(ValueState.UNKNOWN, variable(analysis, "s", "TS").state());
+        assertNoneVerified(analysis);
+        assertTrue(diagnostic(analysis, Code.UNSUPPORTED).message().contains("rewrite or reject"));
+        assertVerified(verifiedYaml("services: {s: {image: x, environment: {TS: '2024-01-01'}}}"));
     }
 
     @Test

@@ -208,7 +208,7 @@ public final class ComposeFileParser {
                 return new Entry(name, scalar.getValue().toLowerCase(java.util.Locale.ROOT), false, location);
             }
             diagnostics.add(Diagnostic.warning(Code.UNSUPPORTED,
-                    "Compose may rewrite this unquoted value; quote it to keep it as written (" + name + ")", location));
+                    "Compose may rewrite or reject this unquoted value; quote it to keep it as written (" + name + ")", location));
         } else {
             diagnostics.add(Diagnostic.warning(Code.UNSUPPORTED, "Unsupported value for " + name, location));
         }

@@ -22,7 +22,6 @@ services:
       OCT: 0755
       BOOL: true
       BIG: 1e3
-      TS: 2024-01-01
       UNDERSCORE: 1_000
   list:
     image: example:local

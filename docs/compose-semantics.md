@@ -66,7 +66,7 @@ and merges the first of `compose.override.yml`, `compose.override.yaml`, `docker
 | `0x1F` | `31` |
 | `1_000` | `1000` |
 | `1e3` | `1000` |
-| `2024-01-01` | `2024-01-01 00:00:00 +0000 UTC` |
+| `2024-01-01` | `2024-01-01 00:00:00 +0000 UTC`; v2.40.3 rejects the whole file instead |
 | `yes`, `on`, `1:30` | unchanged |
 
 The engine reports these rewritten forms as unknown and suggests quoting them.
