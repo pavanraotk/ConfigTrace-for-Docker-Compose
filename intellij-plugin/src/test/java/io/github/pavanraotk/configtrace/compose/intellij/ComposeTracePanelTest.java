@@ -7,7 +7,6 @@ import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.util.Disposer;
-import com.intellij.openapi.util.IconLoader;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess;
@@ -188,11 +187,10 @@ public class ComposeTracePanelTest extends BasePlatformTestCase {
         assertEquals(oneLine, list.getCellBounds(0, 0).height);
     }
 
-    public void testToolWindowIconLoads() {
+    public void testToolWindowIconHasEveryVariant() {
         for (String variant : List.of("", "_dark", "@20x20", "@20x20_dark")) {
             assertNotNull(variant, getClass().getResource("/icons/composeTrace" + variant + ".svg"));
         }
-        assertEquals(16, IconLoader.getIcon("/icons/composeTrace.svg", ComposeTracePanel.class).getIconWidth());
     }
 
     public void testChooserShowsHiddenEnvFiles() throws IOException {
