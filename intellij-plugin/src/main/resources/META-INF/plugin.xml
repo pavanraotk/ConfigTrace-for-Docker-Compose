@@ -20,6 +20,11 @@
     ]]></description>
 
     <change-notes><![CDATA[
+    <h3>0.1.1</h3>
+    <ul>
+      <li>Security fix: a secret passed through another variable, such as <code>ALIAS=${DB_PASSWORD}</code>, is now masked
+          wherever it is used. In 0.1.0 it could be shown and copied in plain text.</li>
+    </ul>
     <h3>0.1.0</h3>
     <ul>
       <li>First release: compare services, trace each value to its file and line, see what it overrides, and find

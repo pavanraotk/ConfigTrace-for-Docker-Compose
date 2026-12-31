@@ -21,6 +21,11 @@ public record Declaration(
         return references.stream().anyMatch(r -> r.outcome() == Reference.Outcome.DEFAULTED);
     }
 
+    /** Returns true if the value was built from a sensitive variable, directly or through others. */
+    public boolean usesSensitive() {
+        return references.stream().anyMatch(Reference::sensitive);
+    }
+
     /** Omits the value so it cannot reach a log by accident. */
     @Override
     public String toString() {

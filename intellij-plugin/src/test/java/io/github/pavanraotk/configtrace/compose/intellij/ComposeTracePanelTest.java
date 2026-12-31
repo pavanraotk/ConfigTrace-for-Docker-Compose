@@ -134,6 +134,20 @@ public class ComposeTracePanelTest extends BasePlatformTestCase {
         assertFalse(copied.contains("LOG_LEVEL"));
     }
 
+    public void testSecretsPassedThroughAnotherVariableAreMaskedAndNeverCopied() throws Exception {
+        Files.writeString(dir.resolve(".env"), "DB_PASSWORD=" + SECRET + "\nALIAS=${DB_PASSWORD}\n");
+        Files.writeString(dir.resolve("compose.override.yaml"), "services: {api: {environment: {CONNECTION_VALUE: '${ALIAS}'}}}");
+        analyse(panel::refresh);
+        assertEquals(SensitiveNames.MASK, cell("CONNECTION_VALUE", 1));
+        assertTrue(variable("CONNECTION_VALUE").verified());
+        select("CONNECTION_VALUE", 1);
+        assertFalse(explanation().contains(SECRET));
+        panel.copy();
+        String copied = CopyPasteManager.getInstance().getContents(DataFlavor.stringFlavor);
+        assertTrue(copied, copied.contains("| CONNECTION_VALUE | " + SensitiveNames.MASK));
+        assertFalse(copied.contains(SECRET));
+    }
+
     public void testSearchMatchesNamesOnlyAndFiltersByStatus() {
         analyse(panel::refresh);
         panel.search().setText("postgres");

@@ -24,7 +24,10 @@ ResolutionContext (Compose files, env files, process environment)
 ```
 
 Native Compose reports final values but not where they came from. The core supplies the explanation, and Compose
-confirms it. Both receive the same context, so they answer the same question.
+confirms the value. Both receive the same context, so they answer the same question.
+
+**Verified covers the final value only.** Compose doesn't report sources, so the winning line and the overridden ones are
+ConfigTrace's own analysis. The acceptance tests check them against known fixtures.
 
 ## Data model
 
@@ -54,7 +57,9 @@ defaulted value can also be empty.
 - Files using `include` or `extends` are never passed to the CLI, as these can load other files.
 - Compose error text is mapped to fixed descriptions, never repeated.
 - Model types that hold values omit them from `toString()`.
-- Masking is by variable name, and extends to values built from a sensitive variable, such as a database URL.
+- Masking is by variable name, and extends to values built from a sensitive variable, such as a database URL. It follows
+  the value through any number of other variables. A shell variable built from a secret outside these files can't be
+  recognised unless its own name is sensitive.
 
 - The plugin does not run Compose in untrusted projects. Files are still parsed and shown, unverified.
 - If any file changes between parsing and the native check, nothing is marked verified.

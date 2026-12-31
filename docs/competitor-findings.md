@@ -19,8 +19,9 @@ Only Compose Config Inspector was installed and run. For every other product, cl
 | [ConfigDrift](https://plugins.jetbrains.com/plugin/37646) | Free | 27 | Undefined references | Per-service results |
 | [Docker (JetBrains)](https://plugins.jetbrains.com/plugin/7724-docker) | Bundled in Ultimate | 34.9 million | Runs Compose, env files in run configurations, flags unresolved variables | Effective environment per service before running, provenance |
 
-**Compose EnvKit** could not be found on the JetBrains Marketplace, VS Code Marketplace, GitHub or web search. If you
-have a link, it still needs reviewing.
+**Compose EnvKit** has been suggested as a command-line alternative, but could not be found on the JetBrains Marketplace,
+VS Code Marketplace, GitHub, npm, PyPI or web search, most recently on 1 January 2027. It needs a link before it can be
+reviewed.
 
 ## The most important competitor was not in the brief
 

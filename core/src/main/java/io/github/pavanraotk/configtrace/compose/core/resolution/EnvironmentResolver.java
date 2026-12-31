@@ -131,22 +131,26 @@ public final class EnvironmentResolver {
                         : name -> first(process(name), interpolation.get(name), own.get(name));
                 Declaration declaration = declare(entry, lookup, lookup);
                 if (declaration != null) {
-                    own.put(entry.name(), new Binding(declaration.value(), entry.location()));
+                    own.put(entry.name(), binding(declaration));
                 }
             }
             interpolation.putAll(own);
         }
     }
 
+    private static Binding binding(Declaration declaration) {
+        return new Binding(declaration.value(), declaration.location(), declaration.usesSensitive());
+    }
+
     private Binding process(String name) {
         String value = context.processEnvironment().get(name);
-        return value == null ? null : new Binding(value, null);
+        return value == null ? null : new Binding(value, null, false);
     }
 
     private Binding interpolationInput(String name) {
         Binding binding = first(process(name), interpolation.get(name));
         // An unreadable input may have defined it: say "unknown", not "missing".
-        return binding == null && !interpolationComplete ? new Binding(null, null) : binding;
+        return binding == null && !interpolationComplete ? new Binding(null, null, false) : binding;
     }
 
     private static Binding first(Binding... candidates) {
@@ -193,7 +197,7 @@ public final class EnvironmentResolver {
         if (binding == null) {
             return new Declaration(layer, location, ValueState.UNSET, null, List.of());
         }
-        List<Reference> references = List.of(new Reference(name, Outcome.RESOLVED, binding.source()));
+        List<Reference> references = List.of(Interpolator.reference(name, Outcome.RESOLVED, binding));
         return binding.value() == null
                 ? unknown(layer, location, references)
                 : known(layer, location, binding.value(), references);
@@ -287,7 +291,7 @@ public final class EnvironmentResolver {
             declarations.keySet().forEach(name -> earlierFiles.put(name, latest(declarations, name)));
             Map<String, Binding> own = new HashMap<>();
             for (EnvFile.Entry entry : file.entries()) {
-                Binding unreadable = interpolationComplete ? null : new Binding(null, null);
+                Binding unreadable = interpolationComplete ? null : new Binding(null, null, false);
                 Declaration declaration;
                 if (context.rules() == ComposeRules.BEFORE_2_35) {
                     Lookup lookup = name -> first(
@@ -299,7 +303,7 @@ public final class EnvironmentResolver {
                     declaration = declare(entry, name -> first(inputs.find(name), latest(declarations, name)), inputs);
                 }
                 if (declaration != null) {
-                    own.put(entry.name(), new Binding(declaration.value(), entry.location()));
+                    own.put(entry.name(), binding(declaration));
                     add(entry.name(), declaration);
                 }
             }
@@ -307,7 +311,7 @@ public final class EnvironmentResolver {
 
         private static Binding latest(Map<String, List<Declaration>> from, String name) {
             Declaration last = from.containsKey(name) ? from.get(name).getLast() : null;
-            return last == null || last.state() == ValueState.UNSET ? null : new Binding(last.value(), last.location());
+            return last == null || last.state() == ValueState.UNSET ? null : binding(last);
         }
 
         private Path toPath(String value) {
