@@ -1,7 +1,7 @@
 # ConfigTrace-for-Docker-Compose
 An IntelliJ IDEA plugin for tracing Docker Compose environment variables, configuration precedence and overrides across services.
 
-![ConfigTrace comparing two services, with the password masked and a warning that APP_PORT is not available to Compose YAML](docs/images/tool-window.png)
+![ConfigTrace comparing two services and listing the winning LOG_LEVEL with the two values it overrides](docs/images/tool-window.png)
 
 - Compare every service's environment in one table
 - See the winning declaration and everything it overrides, with file and line
