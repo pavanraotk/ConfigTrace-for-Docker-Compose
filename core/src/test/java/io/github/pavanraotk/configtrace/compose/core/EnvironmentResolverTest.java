@@ -137,6 +137,23 @@ class EnvironmentResolverTest {
     }
 
     @Test
+    void revealedStatusAndMissingValuesAreDerivedFromTheCells() {
+        Matrix matrix = Matrix.of(resolve("""
+                services:
+                  s: {environment: {TOKEN: a, GONE: , ONLY: a, UNK: 0755}}
+                  t: {environment: {TOKEN: b, GONE: a, UNK: a}}
+                """));
+        Map<String, Matrix.Row> rows = new HashMap<>();
+        matrix.rows().forEach(row -> rows.put(row.name(), row));
+        assertEquals(Matrix.Status.MASKED, rows.get("TOKEN").status(true));
+        assertEquals(Matrix.Status.DIFFERENT, rows.get("TOKEN").status(false));
+        assertTrue(rows.get("GONE").missingSomewhere());
+        assertTrue(rows.get("ONLY").missingSomewhere());
+        assertFalse(rows.get("TOKEN").missingSomewhere());
+        assertFalse(rows.get("UNK").missingSomewhere());
+    }
+
+    @Test
     void reportEscapesMarkdown() {
         String report = MatrixReport.markdown(resolve("services: {s: {environment: {A: \"x|y\\nz\"}}}"));
         assertTrue(report.contains("| A | x\\|y z | Same |"), report);

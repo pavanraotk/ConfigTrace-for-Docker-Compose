@@ -25,7 +25,6 @@ import com.intellij.openapi.ui.SimpleToolWindowPanel;
 import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.JBSplitter;
 import com.intellij.ui.SearchTextField;
@@ -66,7 +65,6 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.DefaultListModel;
 import javax.swing.Icon;
-import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.ListSelectionModel;
 import javax.swing.RowFilter;
@@ -97,6 +95,7 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
     private final JBLabel summaryLabel = new JBLabel();
     private final DefaultListModel<Explanation.Line> explanationModel = new DefaultListModel<>();
     private final DefaultListModel<Explanation.Line> diagnosticsModel = new DefaultListModel<>();
+    private final JBList<Explanation.Line> diagnosticsList;
 
     /** Explicit --env-file choices, in order. Kept for this session only. */
     private final List<Path> interpolationFiles = new ArrayList<>();
@@ -135,6 +134,7 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
                 }
             }
         });
+        missingFilter.setToolTipText("Variables that are unset or absent in at least one service");
         search.addDocumentListener(new DocumentAdapter() {
             @Override
             protected void textChanged(@NotNull DocumentEvent e) {
@@ -158,8 +158,9 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
         header.add(filters, BorderLayout.SOUTH);
 
         JBSplitter details = new JBSplitter(true, 0.6f);
-        details.setFirstComponent(list(explanationModel, "Select a value to see where it comes from"));
-        details.setSecondComponent(list(diagnosticsModel, "No diagnostics"));
+        details.setFirstComponent(new JBScrollPane(list(explanationModel, "Select a value to see where it comes from")));
+        diagnosticsList = list(diagnosticsModel, "No diagnostics");
+        details.setSecondComponent(new JBScrollPane(diagnosticsList));
         JBSplitter splitter = new JBSplitter(false, 0.6f);
         splitter.setFirstComponent(new JBScrollPane(table));
         splitter.setSecondComponent(details);
@@ -182,16 +183,9 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
                 ? null : ComposeFiles.defaultFile(folder.toNioPath(), LocalFiles::read).orElse(null);
     }
 
-    private JBScrollPane list(DefaultListModel<Explanation.Line> model, String emptyText) {
-        JBList<Explanation.Line> list = new JBList<>(model);
+    private JBList<Explanation.Line> list(DefaultListModel<Explanation.Line> model, String emptyText) {
+        JBList<Explanation.Line> list = new WrappingLineList(model);
         list.getEmptyText().setText(emptyText);
-        list.setCellRenderer(new ColoredListCellRenderer<>() {
-            @Override
-            protected void customizeCellRenderer(@NotNull JList<? extends Explanation.Line> source, Explanation.Line line,
-                    int index, boolean selected, boolean hasFocus) {
-                append(line.text().replaceAll("\\R", " "));
-            }
-        });
         list.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -200,7 +194,7 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
                 }
             }
         });
-        return new JBScrollPane(list);
+        return list;
     }
 
     private ActionToolbar createToolbar() {
@@ -386,9 +380,6 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
         if (differentFilter.isSelected()) {
             statuses.add(Matrix.Status.DIFFERENT);
         }
-        if (missingFilter.isSelected()) {
-            statuses.add(Matrix.Status.MISSING);
-        }
         if (unknownFilter.isSelected()) {
             statuses.add(Matrix.Status.UNKNOWN);
         }
@@ -397,8 +388,12 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
             public boolean include(Entry<? extends MatrixTableModel, ? extends Integer> entry) {
                 Matrix.Row row = tableModel.row(entry.getIdentifier());
                 // Search names only, never values, so a search cannot confirm a secret.
-                return row.name().toLowerCase(Locale.ROOT).contains(query)
-                        && (statuses.isEmpty() || statuses.contains(row.status()));
+                if (!row.name().toLowerCase(Locale.ROOT).contains(query)) {
+                    return false;
+                }
+                return statuses.isEmpty() && !missingFilter.isSelected()
+                        || statuses.contains(row.status(row.sensitive() && !revealed.contains(row.name())))
+                        || missingFilter.isSelected() && row.missingSomewhere();
             }
         });
     }
@@ -492,6 +487,8 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
                 revealed.add(row.name());
             }
         }
+        // A revealed row shows its real status, so it can start or stop matching a filter.
+        applyFilters();
         table.repaint();
         explainSelection();
     }
@@ -509,6 +506,16 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
     @TestOnly
     JBCheckBox differentFilter() {
         return differentFilter;
+    }
+
+    @TestOnly
+    JBCheckBox missingFilter() {
+        return missingFilter;
+    }
+
+    @TestOnly
+    JBList<Explanation.Line> diagnosticsList() {
+        return diagnosticsList;
     }
 
     @TestOnly

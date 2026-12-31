@@ -1,10 +1,11 @@
 # Competitor findings
 
-Reviewed on 30 December 2026.
+Listings reviewed on 30 December 2026. Compose Config Inspector tried hands-on on 31 December 2026.
 
 **Method and limits.** Findings come from JetBrains Marketplace listings and its public API, JetBrains
 documentation, and the text resources of the Docker plugin bundled with the installed IntelliJ IDEA 2026.3.2.
-**No competitor was installed or run**, so claims about missing features mean "not advertised", not "confirmed absent".
+Only Compose Config Inspector was installed and run. For every other product, claims about missing features mean
+"not advertised", not "confirmed absent".
 
 ## Summary
 
@@ -27,9 +28,43 @@ Compose Config Inspector, first released on 18 October 2026, already advertises 
 back to YAML files. "Trace a Compose value to its source" is therefore not unique. It also supports ordered multiple
 files and profiles, which ConfigTrace 0.1.0 excludes.
 
+### Hands-on result
+
+Version 2026.1.0 in IntelliJ IDEA 2026.3.2, using `fixtures/two-service` with no profile or environment file set.
+
+| Selected value | Shown | Origin given |
+|---|---|---|
+| `api` `LOG_LEVEL` | `DEBUG` | `compose.yaml:8`, marked winner. The overridden `api.env` and `common.env` values are not listed |
+| `api` `DB_HOST` | `postgres` | `compose.yaml:9` and its expression. `.env`, which supplied the value, is not mentioned |
+| `api` `APP_PORT` | `9090` | "no matching YAML scalar trace"; Open Source is disabled |
+| `api` `DB_PASSWORD` | Plain text, in the tree and the details | "no matching YAML scalar trace" |
+| `api` published port | `8080` | "no matching YAML scalar trace"; nothing about `APP_PORT` being in `api.env` |
+| `worker` `LOG_LEVEL` | `INFO` | "no matching YAML scalar trace" |
+
+Values were correct: it displays the output of `docker compose config --format json`. In this fixture it traced only
+values written directly in the Compose YAML. Services appear as separate branches of one tree, with no side-by-side
+view seen.
+
+ConfigTrace 0.1.0-SNAPSHOT, in the same IDE with the same fixture:
+
+| Selected value | Shown | Origin given |
+|---|---|---|
+| `api` `LOG_LEVEL` | `DEBUG` | Winner `compose.yaml:8`; overridden `api.env:1` (`WARN`) and `common.env:1` (`INFO`) |
+| `api` `DB_HOST` | `postgres` | Winner `compose.yaml:9`, with `DB_HOST` from `.env:1` |
+| `api` `APP_PORT` | `9090` | Winner `api.env:2`, plus a warning that `compose.yaml:11` cannot see it |
+| `api` `DB_PASSWORD` | Masked | Winner `common.env:2` |
+| `worker` `LOG_LEVEL` | `INFO` | Winner `common.env:1` |
+
+ConfigTrace covers environment variables only. It does not show the resolved port or the rest of the configuration, and
+does not support profiles.
+
+Not tested in Compose Config Inspector: several Compose files together, profiles, an explicit environment file, search, and what the copy buttons
+put on the clipboard.
+
 ## Is ConfigTrace materially different?
 
-Yes, narrowly. No reviewed listing advertises this combination:
+Yes. No reviewed listing advertises this combination, and Compose Config Inspector did not show items 1, 2, 3 or 5 when
+tried:
 
 1. Services side by side in one matrix
 2. The full winner and overridden chain across `env_file` **and** `environment`, with line numbers

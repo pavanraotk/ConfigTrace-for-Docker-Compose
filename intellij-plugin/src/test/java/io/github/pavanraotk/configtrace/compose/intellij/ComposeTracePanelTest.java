@@ -144,6 +144,48 @@ public class ComposeTracePanelTest extends BasePlatformTestCase {
         assertEquals(3, panel.table().getRowCount());
     }
 
+    public void testRevealedRowShowsItsRealStatus() throws IOException {
+        Files.writeString(dir.resolve("compose.override.yaml"), "services: {api: {environment: {DB_PASSWORD: other}}}");
+        analyse(panel::refresh);
+        assertEquals("Masked", cell("DB_PASSWORD", 3));
+        select("DB_PASSWORD", 1);
+        panel.toggleReveal();
+        assertEquals("Different", cell("DB_PASSWORD", 3));
+
+        panel.differentFilter().doClick();
+        select("DB_PASSWORD", 1);
+        panel.toggleReveal();
+        assertEquals("A masked row must not reveal that its values differ", 3, panel.table().getRowCount());
+        panel.differentFilter().doClick();
+        assertEquals("Masked", cell("DB_PASSWORD", 3));
+    }
+
+    public void testMissingFilterIncludesAbsentVariables() {
+        analyse(panel::refresh);
+        panel.missingFilter().doClick();
+        assertEquals(2, panel.table().getRowCount());
+        assertEquals("Absent", cell("APP_PORT", 2));
+        assertEquals("Absent", cell("DB_HOST", 2));
+        panel.differentFilter().doClick();
+        assertEquals("Filters add up", 3, panel.table().getRowCount());
+    }
+
+    public void testLongDiagnosticsWrapToTheAvailableWidth() {
+        analyse(panel::refresh);
+        var list = panel.diagnosticsList();
+        assertTrue(list.getScrollableTracksViewportWidth());
+        list.setSize(4000, 400);
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+        int oneLine = list.getCellBounds(0, 0).height;
+        list.setSize(300, 400);
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+        assertTrue(list.getCellBounds(0, 0).height >= 2 * oneLine);
+        assertEquals(300, list.getCellBounds(0, 0).width);
+        list.setSize(4000, 400);
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+        assertEquals(oneLine, list.getCellBounds(0, 0).height);
+    }
+
     public void testExplainsSelectionAndOpensTheWinningLine() {
         analyse(panel::refresh);
         select("LOG_LEVEL", 2);

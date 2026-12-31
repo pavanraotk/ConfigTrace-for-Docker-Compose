@@ -4,7 +4,8 @@
 
 > **Historical record.** This describes the spike as it stood on 30 December. Override files, the IntelliJ plugin, the
 > trust check, the file-change check and more unit tests have been added since. The decisions below were settled as:
-> override files are supported, IntelliJ's environment is opt-in, and rewritten values stay unknown.
+> override files are supported, IntelliJ's environment is opt-in, and rewritten values stay unknown. Compose Config
+> Inspector has since been tried: see [competitor findings](competitor-findings.md#hands-on-result).
 
 ## Recommendation: GO, with conditions
 

@@ -34,13 +34,29 @@ public record Matrix(List<String> services, List<Row> rows) {
     }
 
     /** @param sensitive true if any cell is sensitive, so a value cannot leak through another service */
-    public record Row(String name, boolean sensitive, List<Cell> cells, Status status) {}
+    public record Row(String name, boolean sensitive, List<Cell> cells, Status status) {
+
+        /** Returns the status to show. Pass {@code masked} as false only for an explicit reveal in the IDE. */
+        public Status status(boolean masked) {
+            return masked ? status : Matrix.status(cells, false);
+        }
+
+        /** Returns true if any service lacks a value, whether it is unset or not declared at all. */
+        public boolean missingSomewhere() {
+            return cells.stream().anyMatch(Cell::missing);
+        }
+    }
 
     /** @param variable null if the service does not declare the variable */
     public record Cell(ServiceEnvironment service, ResolvedVariable variable) {
 
         public boolean unknown() {
             return variable == null ? !service.complete() : variable.state() == ValueState.UNKNOWN;
+        }
+
+        /** Returns true if the service is known to get no value: "Unset" or "Absent". */
+        public boolean missing() {
+            return !unknown() && (variable == null || variable.state() == ValueState.UNSET);
         }
 
         /** Returns the text to show. Pass {@code masked} as false only for an explicit reveal in the IDE. */

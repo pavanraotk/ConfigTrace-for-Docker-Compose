@@ -2,7 +2,6 @@ package io.github.pavanraotk.configtrace.compose.intellij;
 
 import com.intellij.ui.JBColor;
 import com.intellij.util.ui.UIUtil;
-import io.github.pavanraotk.configtrace.compose.core.model.ValueState;
 import io.github.pavanraotk.configtrace.compose.core.report.Matrix;
 import java.awt.Component;
 import java.awt.Font;
@@ -33,18 +32,23 @@ final class MatrixCellRenderer extends DefaultTableCellRenderer {
         Matrix.Row row = model.row(modelRow);
         Matrix.Cell cell = model.cellAt(modelRow, table.convertColumnIndexToModel(viewColumn));
 
+        boolean masked = row.sensitive() && !revealed.contains(row.name());
+        Matrix.Status status = row.status(masked);
+
         setFont(table.getFont());
         setToolTipText(null);
         if (!isSelected) {
             setForeground(table.getForeground());
-            setBackground(row.status() == Matrix.Status.DIFFERENT ? DIFFERENT : table.getBackground());
+            setBackground(status == Matrix.Status.DIFFERENT ? DIFFERENT : table.getBackground());
         }
         if (cell == null) {
+            if (model.isStatusColumn(table.convertColumnIndexToModel(viewColumn))) {
+                setText(status.label());
+            }
             return this;
         }
-        setText(cell.text(row.sensitive() && !revealed.contains(row.name())));
-        boolean blank = cell.variable() == null || cell.variable().state() == ValueState.UNSET;
-        if (blank || cell.unknown()) {
+        setText(cell.text(masked));
+        if (cell.missing() || cell.unknown()) {
             setFont(table.getFont().deriveFont(Font.ITALIC));
             if (!isSelected) {
                 setForeground(cell.unknown() ? WARNING : UIUtil.getContextHelpForeground());

@@ -37,8 +37,15 @@ The implemented tool window follows this proposal and reuses interaction pattern
 
 ## P0 functional requirements
 
-All of these are implemented and covered by automated tests, except that the file choosers and toolbar buttons
-themselves have not been clicked in a running IDE.
+All of these are implemented and covered by automated tests. Tried by hand in IntelliJ IDEA 2026.3.2 on 31 December 2026:
+selecting values, jumping to source, the Different and Missing filters, reveal and mask, and the override and IntelliJ
+environment toggles. Not tried by hand: the file choosers, refresh, search, copy, and a project with an override file.
+
+That session found three interface issues, since fixed and covered by tests but not yet rechecked by hand:
+
+- Long warnings and explanations now wrap instead of needing horizontal scrolling.
+- A revealed row now shows its real status, Same or Different, instead of "Masked".
+- The Missing filter now includes variables shown as Absent. Their status stays Different, as in the example above.
 
 | ID | Requirement | Where |
 |---|---|---|
