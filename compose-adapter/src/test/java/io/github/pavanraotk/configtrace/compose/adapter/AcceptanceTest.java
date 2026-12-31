@@ -358,7 +358,7 @@ class AcceptanceTest {
 
         ResolutionContext context = context(FIXTURES.resolve("two-service/compose.yaml"), List.of(), Map.of());
         Analysis unavailable = NativeVerifier.verify(
-                analysis, context, new ComposeCli(Path.of("/nonexistent/docker"), Duration.ofSeconds(5)), () -> false);
+                analysis, context, new ComposeCli(Path.of("/nonexistent/docker").toAbsolutePath(), Duration.ofSeconds(5)), () -> false);
         assertNoneVerified(unavailable);
         assertEquals("DEBUG", variable(unavailable, "api", "LOG_LEVEL").value());
         Analysis cancelled = NativeVerifier.verify(analysis, context, new ComposeCli(docker, Duration.ofSeconds(30)), () -> true);

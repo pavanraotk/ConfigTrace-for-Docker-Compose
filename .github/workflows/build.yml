@@ -52,6 +52,16 @@ jobs:
         shell: bash
         run: ./gradlew test --continue
 
+      # The plugin never shows Compose's own errors, which can contain secrets. These fixtures are synthetic.
+      - name: Show how Docker Compose reads the fixtures
+        if: failure()
+        shell: bash
+        run: |
+          for file in fixtures/*/compose.yaml; do
+            echo "== $file"
+            docker compose -f "$file" config --format json || true
+          done
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
