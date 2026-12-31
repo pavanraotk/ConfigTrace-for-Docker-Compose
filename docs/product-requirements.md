@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 0.1.0 |
-| Status | P0 implemented on `feature/v0.1.0`; not yet released or tried by hand in an IDE |
+| Status | P0 implemented and tried by hand in IntelliJ IDEA 2026.3 on macOS; not yet released |
 | Platform | IntelliJ IDEA 2025.3+, subject to Plugin Verifier |
 | Business model | Free and open source |
 

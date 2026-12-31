@@ -6,10 +6,10 @@
     <description><![CDATA[
     <p>See why each Docker Compose service gets the environment variables it does: where every value comes from, and what overrides it.</p>
     <ul>
-      <li><b>Compare services</b> side by side in one table.</li>
       <li><b>Follow every value:</b> the winning declaration and each one it overrides, across <code>env_file</code>,
           <code>environment</code> and <code>compose.override.yaml</code>, with the exact line.</li>
       <li><b>Understand interpolation:</b> find out why a variable reaches the container but not <code>${...}</code> in your Compose file.</li>
+      <li><b>Compare services</b> side by side in one table.</li>
       <li><b>Checked by Docker Compose:</b> values are marked verified only when <code>docker compose config</code> agrees.
           Anything uncertain is shown as unknown.</li>
       <li><b>Masked by default:</b> values with sensitive names are hidden in the table and in anything you copy.</li>
@@ -21,7 +21,12 @@
 
     <change-notes><![CDATA[
     <h3>0.1.0</h3>
-    <ul><li>First release.</li></ul>
+    <ul>
+      <li>First release: compare services, trace each value to its file and line, see what it overrides, and find
+          variables that <code>${...}</code> in your Compose file can't use.</li>
+      <li>Not supported yet: <code>include</code>, <code>extends</code> and YAML merge keys, which ConfigTrace reports
+          instead of guessing. Services with inactive profiles are shown but not verified.</li>
+    </ul>
     ]]></change-notes>
 
     <depends>com.intellij.modules.platform</depends>

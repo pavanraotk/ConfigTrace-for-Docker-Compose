@@ -38,3 +38,9 @@ build/
 
 # OS
 .DS_Store
+
+# Signing keys
+private/
+*.pem
+*.crt
+*.key
