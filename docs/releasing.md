@@ -35,7 +35,7 @@ The plugin ID, `io.github.pavanraotk.configtrace.compose`, can never change afte
    install it once from disk as a last check.
 4. Sign in at <https://plugins.jetbrains.com>, choose **Upload plugin** and upload that ZIP. Set the licence
    (Apache 2.0), source code link, tags and the screenshots in `docs/images`.
-5. JetBrains reviews new plugins by hand. Once it is approved, remove "Not released yet" from the README.
+5. JetBrains reviews new plugins by hand. Once it is approved, replace the install note in the README with the Marketplace link.
 
 ## Later versions
 
