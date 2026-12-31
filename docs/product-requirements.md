@@ -1,0 +1,115 @@
+# Product requirements: ConfigTrace for Docker Compose
+
+| | |
+|---|---|
+| Version | 0.1.0 |
+| Status | Feasibility spike complete; P0 implementation awaiting approval |
+| Platform | IntelliJ IDEA 2025.3+, subject to Plugin Verifier |
+| Business model | Free and open source |
+
+## Vision
+
+Understand why a Docker Compose service receives a particular environment variable, where it originated
+and what overrides it, without starting a container or leaving IntelliJ.
+
+This is not another `.env` editor or Docker management tool. It is a visual configuration debugger that
+combines service-level comparison, source navigation, precedence explanations and privacy.
+
+## Proposed interface
+
+| Variable | api | worker | Status |
+|---|---|---|---|
+| DB_HOST | postgres | postgres | Same |
+| LOG_LEVEL | DEBUG | INFO | Different |
+| DB_PASSWORD | •••••• | •••••• | Masked |
+| API_TOKEN | Unset | •••••• | Missing |
+| APP_PORT | 8080 | Absent | Different |
+
+Selecting a cell explains it:
+
+```text
+LOG_LEVEL → api
+  compose.yaml:18   environment: DEBUG   Winner
+  api.env:4         LOG_LEVEL=INFO       Overridden
+```
+
+This is a proposal, not an implemented interface. It reuses interaction patterns from ConfigTrace for Spring Boot.
+
+## P0 functional requirements
+
+"Engine" means the behaviour exists in the spike's core or adapter and is tested. No user interface exists yet.
+
+| ID | Requirement | Spike status |
+|---|---|---|
+| FR-01 | Select a local Compose configuration file | Not started (UI) |
+| FR-02 | Detect services and their environment declarations | Engine |
+| FR-03 | Support `.env` and explicitly selected interpolation environment files | Engine |
+| FR-04 | Support multiple service `env_file` entries | Engine |
+| FR-05 | Support map and list forms of `environment` | Engine |
+| FR-06 | Display Compose-defined environment values across services | Markdown report only |
+| FR-07 | Explain winning and overridden declarations | Engine |
+| FR-08 | Navigate to the source file and line | Locations captured; navigation not started |
+| FR-09 | Detect interpolation versus injection mismatches | Engine |
+| FR-10 | Distinguish absent, empty, unset, defaulted and unknown values | Engine |
+| FR-11 | Mask sensitive values by default | Engine |
+| FR-12 | Report unsupported or ambiguous configurations | Engine |
+| FR-13 | Search, filter and copy sanitised comparison rows | Sanitised Markdown only |
+| FR-14 | Refresh analysis without modifying project files | Engine is read-only; refresh not started (UI) |
+
+## Non-functional requirements
+
+| Area | Requirement |
+|---|---|
+| Privacy | Local processing, no telemetry |
+| Security | No raw secret values in logs, persisted state or clipboard exports |
+| Accuracy | Supported results must match the native Compose reference |
+| Performance | Target analysis within two seconds for ordinary projects |
+| Reliability | No IDE freezing; background processing and cancellation |
+| Compatibility | IntelliJ IDEA 2025.3+, subject to Plugin Verifier |
+| Safety | Never start, build or pull containers |
+
+## Acceptance cases
+
+Implemented in `compose-adapter/src/test/.../AcceptanceTest.java`. Results are in the
+[feasibility spike](feasibility-spike.md#acceptance-results).
+
+| Test | Scenario | Expected behaviour |
+|---|---|---|
+| T01 | Single service env file | Correct value and origin |
+| T02 | Multiple env files | Later definition wins |
+| T03 | Inline environment override | Inline definition wins |
+| T04 | Project `.env` only | Not automatically injected (see note) |
+| T05 | Explicit interpolation | Correct resolved value |
+| T06 | Process environment override | Correct precedence |
+| T07 | Explicit interpolation env file | Correct input context |
+| T08 | Missing variable | Diagnostic |
+| T09 | Default expression | Default attributed |
+| T10 | Empty vs unset | Distinguished |
+| T11 | Required variable missing | Error surfaced |
+| T12 | Escaped dollar sign | Not falsely interpolated |
+| T13 | Environment list syntax | Correct parsing |
+| T14 | Environment map syntax | Correct parsing |
+| T15 | Service-only interpolation input | Gap diagnostic |
+| T16 | Multiple services | Independent resolution |
+| T17 | Missing required env file | Error surfaced |
+| T18 | Unsupported construct | Unknown status |
+| T19 | Sensitive variable | Masked in UI and export |
+| T20 | Native Compose mismatch | No verified status |
+
+Note on T04: a name declared without a value (`environment: [API_KEY]`) does take its value from `.env` or
+the process environment. The brief did not mention this case.
+
+**Release gate:** all supported fixture results agree with native Compose, and unsupported constructs produce
+explicit diagnostics.
+
+## Out of scope for 0.1.0
+
+- Nested `include`, `extends`, advanced YAML merge constructs and arbitrary multi-file overlays
+- Container runtime inspection, image defaults and `docker compose run -e` overrides
+- Remote Docker contexts and remote Compose files
+- Secret discovery based on arbitrary value content
+- Kubernetes, Terraform and credential rotation
+- AI integration, standalone CLI and paid licensing
+- Unsaved editor content: 0.1.0 reads saved files only
+
+Anything excluded that could affect a result must be surfaced as unsupported.
