@@ -10,6 +10,7 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess;
+import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import io.github.pavanraotk.configtrace.compose.core.masking.SensitiveNames;
@@ -195,6 +196,7 @@ public class ComposeTracePanelTest extends BasePlatformTestCase {
             assertTrue(name, descriptor.isFileVisible(file, descriptor.isShowHiddenFiles()));
             assertTrue(name, descriptor.isFileSelectable(file));
         }
+        assertFalse("Only local files are supported", descriptor.isFileSelectable(new LightVirtualFile("remote.env")));
     }
 
     public void testExplainsSelectionAndOpensTheWinningLine() {

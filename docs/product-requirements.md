@@ -43,7 +43,7 @@ file, choosing Compose and interpolation files, returning to the default `.env`,
 and IntelliJ environment toggles.
 
 The native macOS file dialog hid `.env` files. The choosers now use IntelliJ's own dialog, which shows hidden files. That
-change is tested but not yet rechecked by hand.
+change was rechecked by hand.
 
 That session also found three interface issues, since fixed, covered by tests and rechecked by hand:
 

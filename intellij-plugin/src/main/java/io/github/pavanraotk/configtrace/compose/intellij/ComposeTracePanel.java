@@ -448,12 +448,15 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
     private @Nullable VirtualFile chooseFile() {
         VirtualFile start = composeFile == null ? ProjectUtil.guessProjectDir(project)
                 : LocalFileSystem.getInstance().findFileByNioFile(composeFile);
-        return FileChooser.chooseFile(chooserDescriptor(), project, start);
+        VirtualFile chosen = FileChooser.chooseFile(chooserDescriptor(), project, start);
+        return chosen != null && chosen.isInLocalFileSystem() ? chosen : null;
     }
 
     /** Env files are often hidden and have no fixed extension. The native macOS dialog ignores the hidden files option. */
     static FileChooserDescriptor chooserDescriptor() {
-        FileChooserDescriptor descriptor = FileChooserDescriptorFactory.singleFile().withShowHiddenFiles(true);
+        FileChooserDescriptor descriptor = FileChooserDescriptorFactory.singleFile().withShowHiddenFiles(true)
+                // IntelliJ's dialog can also browse containers, but only local files are supported.
+                .withFileFilter(VirtualFile::isInLocalFileSystem);
         descriptor.setForcedToUseIdeaFileChooser(true);
         return descriptor;
     }
