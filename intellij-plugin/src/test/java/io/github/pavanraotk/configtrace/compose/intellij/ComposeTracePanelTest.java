@@ -186,6 +186,17 @@ public class ComposeTracePanelTest extends BasePlatformTestCase {
         assertEquals(oneLine, list.getCellBounds(0, 0).height);
     }
 
+    public void testChooserShowsHiddenEnvFiles() throws IOException {
+        Files.writeString(dir.resolve(".env.local"), "DB_HOST=local\n");
+        var descriptor = ComposeTracePanel.chooserDescriptor();
+        assertTrue(descriptor.isForcedToUseIdeaFileChooser());
+        for (String name : List.of(".env", ".env.local", "compose.yaml")) {
+            var file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir.resolve(name));
+            assertTrue(name, descriptor.isFileVisible(file, descriptor.isShowHiddenFiles()));
+            assertTrue(name, descriptor.isFileSelectable(file));
+        }
+    }
+
     public void testExplainsSelectionAndOpensTheWinningLine() {
         analyse(panel::refresh);
         select("LOG_LEVEL", 2);

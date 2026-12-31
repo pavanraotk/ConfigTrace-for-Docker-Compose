@@ -12,6 +12,7 @@ import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.actionSystem.ToggleAction;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.fileChooser.FileChooser;
+import com.intellij.openapi.fileChooser.FileChooserDescriptor;
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
@@ -447,9 +448,14 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
     private @Nullable VirtualFile chooseFile() {
         VirtualFile start = composeFile == null ? ProjectUtil.guessProjectDir(project)
                 : LocalFileSystem.getInstance().findFileByNioFile(composeFile);
-        // Env files are often hidden, and have no fixed extension.
-        return FileChooser.chooseFile(
-                FileChooserDescriptorFactory.singleFile().withShowHiddenFiles(true), project, start);
+        return FileChooser.chooseFile(chooserDescriptor(), project, start);
+    }
+
+    /** Env files are often hidden and have no fixed extension. The native macOS dialog ignores the hidden files option. */
+    static FileChooserDescriptor chooserDescriptor() {
+        FileChooserDescriptor descriptor = FileChooserDescriptorFactory.singleFile().withShowHiddenFiles(true);
+        descriptor.setForcedToUseIdeaFileChooser(true);
+        return descriptor;
     }
 
     void setInterpolationFiles(List<Path> files) {
