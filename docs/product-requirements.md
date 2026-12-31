@@ -39,8 +39,8 @@ The implemented tool window follows this proposal and reuses interaction pattern
 
 All of these are implemented and covered by automated tests. Tried by hand in IntelliJ IDEA 2026.3.2 on 31 December 2026:
 selecting values, jumping to source, the Different and Missing filters, reveal and mask, refresh, merging an override
-file, choosing Compose and interpolation files, returning to the default `.env`, and the override and IntelliJ environment
-toggles. Not confirmed by hand: search and copy, which have automated tests.
+file, choosing Compose and interpolation files, returning to the default `.env`, search, masked copy, and the override
+and IntelliJ environment toggles.
 
 The native macOS file dialog hid `.env` files. The choosers now use IntelliJ's own dialog, which shows hidden files. That
 change is tested but not yet rechecked by hand.
