@@ -2,6 +2,10 @@
 
 30 December 2026 · Docker Compose v2.34.0-desktop.1 · macOS on Apple silicon · Java 21
 
+> **Historical record.** This describes the spike as it stood on 30 December. Override files, the IntelliJ plugin, the
+> trust check, the file-change check and more unit tests have been added since. The decisions below were settled as:
+> override files are supported, IntelliJ's environment is opt-in, and rewritten values stay unknown.
+
 ## Recommendation: GO, with conditions
 
 Line-level provenance can be captured and reconciled with native Compose, and the product is still different enough

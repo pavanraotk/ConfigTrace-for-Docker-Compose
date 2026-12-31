@@ -4,10 +4,10 @@
 
 | Module | Responsibility | Status |
 |---|---|---|
-| `core` | Parsing, interpolation, resolution, provenance, masking and reports. No IntelliJ APIs, file access or processes | Spike |
-| `compose-adapter` | Runs native Compose and reconciles its result | Spike |
-| `intellij-plugin` | File selection, tool window, navigation and presentation | After approval |
-| `fixtures` | Synthetic Compose projects | Spike |
+| `core` | Parsing, interpolation, resolution, provenance, masking and reports. No IntelliJ APIs, file access or processes | Built |
+| `compose-adapter` | Runs native Compose and reconciles its result | Built |
+| `intellij-plugin` | File selection, tool window, navigation and presentation | Built |
+| `fixtures` | Synthetic Compose projects | Built |
 
 Resolution is separate from ConfigTrace for Spring Boot. Common code is not extracted into a shared library until
 both products are stable.
@@ -15,7 +15,7 @@ both products are stable.
 ## Flow
 
 ```text
-ResolutionContext (Compose file, env files, process environment)
+ResolutionContext (Compose files, env files, process environment)
    ├─► EnvironmentResolver ──► Analysis: values, declarations, lines, diagnostics
    └─► ComposeCli ───────────► NativeResult: values only
                                    │
@@ -56,8 +56,17 @@ defaulted value can also be empty.
 - Model types that hold values omit them from `toString()`.
 - Masking is by variable name, and extends to values built from a sensitive variable, such as a database URL.
 
-The plugin must also refuse to run Compose in untrusted projects. The core cannot know this, so it belongs to
-`intellij-plugin`.
+- The plugin does not run Compose in untrusted projects. Files are still parsed and shown, unverified.
+- If any file changes between parsing and the native check, nothing is marked verified.
+- Search matches names only, and copied rows are masked even while values are revealed.
+- Saved settings hold only the chosen file path and two switches, never values.
+
+## Process environment
+
+By default only the variables docker needs to start are used, such as `PATH`, `HOME` and `DOCKER_CONFIG`. They stay
+visible to expressions like `${HOME}`, because Compose sees them too. **Use IntelliJ's Environment Variables** adds the
+rest, per project. The tool window always shows which inputs were used, as IntelliJ's variables can differ from a
+terminal's.
 
 ## Reuse from ConfigTrace for Spring Boot
 
@@ -73,5 +82,5 @@ Reviewed at commit `cceceba`. That repository was not modified.
 | GitHub Actions build and release | Reusable after renaming the artifact. CI must run where Docker Compose is installed |
 | Configuration resolution | Not reusable |
 
-The new plugin needs its own plugin ID and tool window ID: the Spring plugin already uses
-`io.github.pavanraotk.configtrace` and `ConfigTrace`, and users may install both.
+The plugin ID is `io.github.pavanraotk.configtrace.compose` and the tool window is **ConfigTrace Compose**, so it can be
+installed alongside the Spring Boot plugin.

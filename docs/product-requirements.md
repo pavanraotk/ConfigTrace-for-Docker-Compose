@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 0.1.0 |
-| Status | Feasibility spike complete; P0 implementation awaiting approval |
+| Status | P0 implemented on `feature/v0.1.0`; not yet released or tried by hand in an IDE |
 | Platform | IntelliJ IDEA 2025.3+, subject to Plugin Verifier |
 | Business model | Free and open source |
 
@@ -33,28 +33,31 @@ LOG_LEVEL → api
   api.env:4         LOG_LEVEL=INFO       Overridden
 ```
 
-This is a proposal, not an implemented interface. It reuses interaction patterns from ConfigTrace for Spring Boot.
+The implemented tool window follows this proposal and reuses interaction patterns from ConfigTrace for Spring Boot.
 
 ## P0 functional requirements
 
-"Engine" means the behaviour exists in the spike's core or adapter and is tested. No user interface exists yet.
+All of these are implemented and covered by automated tests, except that the file choosers and toolbar buttons
+themselves have not been clicked in a running IDE.
 
-| ID | Requirement | Spike status |
+| ID | Requirement | Where |
 |---|---|---|
-| FR-01 | Select a local Compose configuration file | Not started (UI) |
-| FR-02 | Detect services and their environment declarations | Engine |
-| FR-03 | Support `.env` and explicitly selected interpolation environment files | Engine |
-| FR-04 | Support multiple service `env_file` entries | Engine |
-| FR-05 | Support map and list forms of `environment` | Engine |
-| FR-06 | Display Compose-defined environment values across services | Markdown report only |
-| FR-07 | Explain winning and overridden declarations | Engine |
-| FR-08 | Navigate to the source file and line | Locations captured; navigation not started |
-| FR-09 | Detect interpolation versus injection mismatches | Engine |
-| FR-10 | Distinguish absent, empty, unset, defaulted and unknown values | Engine |
-| FR-11 | Mask sensitive values by default | Engine |
-| FR-12 | Report unsupported or ambiguous configurations | Engine |
-| FR-13 | Search, filter and copy sanitised comparison rows | Sanitised Markdown only |
-| FR-14 | Refresh analysis without modifying project files | Engine is read-only; refresh not started (UI) |
+| FR-01 | Select a local Compose configuration file | Tool window |
+| FR-02 | Detect services and their environment declarations | `core` |
+| FR-03 | Support `.env` and explicitly selected interpolation environment files | `core`, tool window |
+| FR-04 | Support multiple service `env_file` entries | `core` |
+| FR-05 | Support map and list forms of `environment` | `core` |
+| FR-06 | Display Compose-defined environment values across services | Tool window |
+| FR-07 | Explain winning and overridden declarations | `core`, tool window |
+| FR-08 | Navigate to the source file and line | Tool window |
+| FR-09 | Detect interpolation versus injection mismatches | `core` |
+| FR-10 | Distinguish absent, empty, unset, defaulted and unknown values | `core` |
+| FR-11 | Mask sensitive values by default | `core`, tool window |
+| FR-12 | Report unsupported or ambiguous configurations | `core` |
+| FR-13 | Search, filter and copy sanitised comparison rows | Tool window |
+| FR-14 | Refresh analysis without modifying project files | Tool window |
+| FR-15 | Merge the default override file, as `docker compose up` does | `core`, tool window |
+| FR-16 | Use IntelliJ's own environment variables only if the user opts in | `compose-adapter`, tool window |
 
 ## Non-functional requirements
 
@@ -104,7 +107,8 @@ explicit diagnostics.
 
 ## Out of scope for 0.1.0
 
-- Nested `include`, `extends`, advanced YAML merge constructs and arbitrary multi-file overlays
+- `include`, `extends`, anchors, YAML merge keys, `!reset` and `!override`
+- Arbitrary multi-file overlays. The default override file, such as `compose.override.yaml`, **is** supported
 - Container runtime inspection, image defaults and `docker compose run -e` overrides
 - Remote Docker contexts and remote Compose files
 - Secret discovery based on arbitrary value content

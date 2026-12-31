@@ -28,10 +28,14 @@ public final class NativeVerifier {
         return reconcile(analysis, cli.config(context, cancelled));
     }
 
+    /** Returns the analysis with an explanation of why nothing in it is verified. */
+    public static Analysis notVerified(Analysis analysis, String reason) {
+        return withDiagnostic(analysis, Diagnostic.warning(Code.NOT_VERIFIED, "Not verified: " + reason, null));
+    }
+
     static Analysis reconcile(Analysis analysis, NativeResult nativeResult) {
         if (nativeResult.failure() != null) {
-            return withDiagnostic(analysis, Diagnostic.warning(
-                    Code.NOT_VERIFIED, "Not verified: " + nativeResult.failure().description(), null));
+            return notVerified(analysis, nativeResult.failure().description());
         }
         List<Diagnostic> diagnostics = new ArrayList<>(analysis.diagnostics());
         TreeMap<String, ServiceEnvironment> services = new TreeMap<>();

@@ -1,0 +1,144 @@
+package io.github.pavanraotk.configtrace.compose.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.pavanraotk.configtrace.compose.core.masking.SensitiveNames;
+import io.github.pavanraotk.configtrace.compose.core.model.Analysis;
+import io.github.pavanraotk.configtrace.compose.core.model.Diagnostic.Code;
+import io.github.pavanraotk.configtrace.compose.core.model.ResolvedVariable;
+import io.github.pavanraotk.configtrace.compose.core.model.ValueState;
+import io.github.pavanraotk.configtrace.compose.core.report.Matrix;
+import io.github.pavanraotk.configtrace.compose.core.report.MatrixReport;
+import io.github.pavanraotk.configtrace.compose.core.resolution.EnvironmentResolver;
+import io.github.pavanraotk.configtrace.compose.core.resolution.ResolutionContext;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** Resolution, masking and reporting on in-memory files: no disk access and no Docker. */
+class EnvironmentResolverTest {
+
+    private static final Path ROOT = Path.of("/project").toAbsolutePath();
+
+    private final Map<Path, String> files = new HashMap<>();
+
+    private void file(String name, String content) {
+        files.put(ROOT.resolve(name), content);
+    }
+
+    private Analysis resolve(List<String> envFiles, Map<String, String> process) {
+        return EnvironmentResolver.resolve(
+                new ResolutionContext(List.of(ROOT.resolve("compose.yaml")), envFiles.stream().map(ROOT::resolve).toList(), process),
+                path -> Optional.ofNullable(files.get(path)));
+    }
+
+    private Analysis resolve(String yaml) {
+        file("compose.yaml", yaml);
+        return resolve(List.of(), Map.of());
+    }
+
+    private static ResolvedVariable variable(Analysis analysis, String name) {
+        return analysis.services().get("s").variables().get(name);
+    }
+
+    private static List<Code> codes(Analysis analysis) {
+        return analysis.diagnostics().stream().map(d -> d.code()).toList();
+    }
+
+    @Test
+    void nothingIsVerifiedWithoutDockerCompose() {
+        assertFalse(variable(resolve("services: {s: {environment: {A: b}}}"), "A").verified());
+    }
+
+    @Test
+    void unreadableEnvFileMakesOnlyEnvFileValuesUnknown() {
+        file("a.env", "A=file\nB=file\n");
+        Analysis analysis = resolve("services: {s: {env_file: [a.env, gone.env], environment: {B: inline}}}");
+        assertEquals(ValueState.UNKNOWN, variable(analysis, "A").state());
+        assertNull(variable(analysis, "A").value());
+        assertEquals("inline", variable(analysis, "B").value());
+        assertEquals(List.of(Code.MISSING_FILE), codes(analysis));
+    }
+
+    @Test
+    void unreadableInterpolationFileMakesLookupsUnknownRatherThanMissing() {
+        file("compose.yaml", "services: {s: {environment: {A: '${X}', B: '${P}', C: plain}}}");
+        Analysis analysis = resolve(List.of("gone.env"), Map.of("P", "process"));
+        assertEquals(ValueState.UNKNOWN, variable(analysis, "A").state());
+        assertEquals("process", variable(analysis, "B").value());
+        assertEquals("plain", variable(analysis, "C").value());
+        assertFalse(codes(analysis).contains(Code.MISSING_VARIABLE));
+    }
+
+    @Test
+    void composeSettingsInTheProcessEnvironmentAreRemoved() {
+        ResolutionContext context = new ResolutionContext(
+                List.of(ROOT.resolve("compose.yaml")), List.of(), Map.of("COMPOSE_FILE", "other.yaml", "A", "b"));
+        assertEquals(Map.of("A", "b"), context.processEnvironment());
+        assertThrows(IllegalArgumentException.class, () -> new ResolutionContext(List.of(), List.of(), Map.of()));
+    }
+
+    @Test
+    void envFilePathMayUseInterpolationButNotAHomeShortcut() {
+        file(".env", "NAME=a\n");
+        file("a.env", "A=1\n");
+        assertEquals("1", variable(resolve("services: {s: {env_file: '${NAME}.env'}}"), "A").value());
+        assertFalse(resolve("services: {s: {env_file: '~/a.env'}}").services().get("s").complete());
+    }
+
+    @Test
+    void missingComposeFileIsReported() {
+        Analysis analysis = resolve(List.of(), Map.of());
+        assertEquals(List.of(Code.MISSING_FILE), codes(analysis));
+        assertFalse(analysis.nativeCheckAllowed());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DB_PASSWORD", "apiToken", "client-secret", "AWS_ACCESS_KEY_ID", "my.api.key", "APIKEY"})
+    void sensitiveNames(String name) {
+        assertTrue(SensitiveNames.matches(name));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"LOG_LEVEL", "DB_HOST", "KEYBOARD", "MONKEY"})
+    void ordinaryNames(String name) {
+        assertFalse(SensitiveNames.matches(name));
+    }
+
+    @Test
+    void valuesBuiltFromASecretAreMaskedInEveryService() {
+        file(".env", "DB_PASSWORD=private\n");
+        String report = MatrixReport.markdown(resolve(
+                "services: {s: {environment: {URL: 'pg://${DB_PASSWORD}@h'}}, t: {environment: {URL: 'pg://private@h'}}}"));
+        assertFalse(report.contains("private"));
+    }
+
+    @Test
+    void everyStatusIsDerivedFromTheCells() {
+        Matrix matrix = Matrix.of(resolve("""
+                services:
+                  s: {environment: {SAME: a, DIFF: a, EMPTY: '', GONE: , LITERAL: Absent, TOKEN: a, UNK: 0755}}
+                  t: {environment: {SAME: a, DIFF: b, GONE: a, TOKEN: b, UNK: a}}
+                """));
+        Map<String, Matrix.Status> statuses = new HashMap<>();
+        matrix.rows().forEach(row -> statuses.put(row.name(), row.status()));
+        assertEquals(Map.of("SAME", Matrix.Status.SAME, "DIFF", Matrix.Status.DIFFERENT, "EMPTY", Matrix.Status.DIFFERENT,
+                "GONE", Matrix.Status.MISSING, "LITERAL", Matrix.Status.DIFFERENT, "TOKEN", Matrix.Status.MASKED,
+                "UNK", Matrix.Status.UNKNOWN), statuses);
+    }
+
+    @Test
+    void reportEscapesMarkdown() {
+        String report = MatrixReport.markdown(resolve("services: {s: {environment: {A: \"x|y\\nz\"}}}"));
+        assertTrue(report.contains("| A | x\\|y z | Same |"), report);
+    }
+}

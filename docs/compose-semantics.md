@@ -25,9 +25,25 @@ A value crosses from layer 1 to layer 2 only through an expression or a bare var
 | Single-quoted env-file value | Not interpolated |
 | Duplicate map key | Error; in list form the last entry wins |
 | Service with an inactive profile | Missing from the output |
+| Same `env_file` path listed twice | Loaded once: first position, last options. `a.env` and `./a.env` count as different |
 
 The `env_file` lookup order is the easiest to get wrong. If `.env` and `a.env` both set `X`, then `${X}` gives
 the `.env` value inside `a.env`, but the `a.env` value inside a later `b.env`.
+
+## Override files
+
+Without `-f`, Compose uses the first of `compose.yaml`, `compose.yml`, `docker-compose.yml`, `docker-compose.yaml`,
+and merges the first of `compose.override.yml`, `compose.override.yaml`, `docker-compose.override.yml`,
+`docker-compose.override.yaml`. The two names do not need to match.
+
+| Situation | Observed result |
+|---|---|
+| `environment` in both files | Merged by variable name, in any mix of map and list forms |
+| Name without a value in the override | Replaces the base value with the interpolation input, or unsets it |
+| `env_file` in both files | Appended, so the override's file wins, but `environment` in either file still outranks it |
+| Relative paths in the override | Start from the first file's folder |
+| Empty override, service or `environment` | Changes nothing |
+| `${X:?}` in the base, replaced by the override | Still an error |
 
 ## Unquoted YAML values may be rewritten
 
@@ -52,4 +68,4 @@ The engine reports these rewritten forms as unknown and suggests quoting them.
   It is not a reliable source for explanations.
 - Error output can contain secrets. An unterminated quote produces
   `unterminated quoted value "<the value>`. Raw stderr must never be shown or logged.
-- `-f compose.yaml` ignores `compose.override.yaml`, but plain `docker compose up` merges it.
+- `-f compose.yaml` on its own ignores `compose.override.yaml`, but plain `docker compose up` merges it.

@@ -1,0 +1,35 @@
+<idea-plugin>
+    <id>io.github.pavanraotk.configtrace.compose</id>
+    <name>ConfigTrace for Docker Compose</name>
+    <vendor>Pavan Rao</vendor>
+
+    <description><![CDATA[
+    <p>See why each Docker Compose service gets the environment variables it does: where every value comes from, and what overrides it.</p>
+    <ul>
+      <li><b>Compare services</b> side by side in one table.</li>
+      <li><b>Follow every value:</b> the winning declaration and each one it overrides, across <code>env_file</code>,
+          <code>environment</code> and <code>compose.override.yaml</code>, with the exact line.</li>
+      <li><b>Understand interpolation:</b> find out why a variable reaches the container but not <code>${...}</code> in your Compose file.</li>
+      <li><b>Checked by Docker Compose:</b> values are marked verified only when <code>docker compose config</code> agrees.
+          Anything uncertain is shown as unknown.</li>
+      <li><b>Masked by default:</b> values with sensitive names are hidden in the table and in anything you copy.</li>
+    </ul>
+    <p>Read-only and local. It never changes your files, and never starts, builds or pulls containers.
+    Open it from <b>View → Tool Windows → ConfigTrace Compose</b>.</p>
+    <p><i>Docker is a trademark of Docker, Inc. ConfigTrace is an independent project, not affiliated with or endorsed by Docker.</i></p>
+    ]]></description>
+
+    <change-notes><![CDATA[
+    <h3>0.1.0</h3>
+    <ul><li>First release.</li></ul>
+    ]]></change-notes>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="ConfigTrace Compose"
+                    anchor="bottom"
+                    icon="AllIcons.Nodes.ConfigFolder"
+                    factoryClass="io.github.pavanraotk.configtrace.compose.intellij.ComposeTraceToolWindowFactory"/>
+    </extensions>
+</idea-plugin>

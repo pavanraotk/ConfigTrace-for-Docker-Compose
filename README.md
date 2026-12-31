@@ -1,13 +1,21 @@
 # ConfigTrace-for-Docker-Compose
 An IntelliJ IDEA plugin for tracing Docker Compose environment variables, configuration precedence and overrides across services.
 
-**Status:** feasibility spike. The analysis engine works and is checked against native Docker Compose; the IntelliJ plugin is not built yet.
-See the [spike results](docs/feasibility-spike.md) and the [documentation](docs/README.md).
+- Compare every service's environment in one table
+- See the winning declaration and everything it overrides, with file and line
+- Find out why a variable reaches a container but not `${...}` in your Compose file
+- Values are marked verified only when `docker compose config` agrees
+
+It is read-only, runs locally, and never starts, builds or pulls containers. **Not released yet.**
+See the [documentation](docs/README.md).
 
 ## Development
 
-Requires Java 21 and Docker Compose. Tests run only `docker compose config`, so no containers are started.
+Requires Java 21 and Docker Compose.
 
 ```shell
-./gradlew test
+./gradlew test                              # all tests
+./gradlew :core:test                        # unit tests only, no Docker needed
+./gradlew :intellij-plugin:runIdeExample    # try it in a sandbox IDE
+./gradlew :intellij-plugin:buildPlugin      # ZIP in intellij-plugin/build/distributions
 ```
