@@ -59,11 +59,11 @@ The container receives `APP_PORT`, but the Compose file never sees it. ConfigTra
 
 ### Features
 
-- **Checked by Docker Compose:** a value is marked verified only when `docker compose config` agrees. If they disagree, it is shown as unknown.
+- **Checked by Docker Compose:** a value is marked verified only when `docker compose config` agrees. If they disagree, it is shown as unknown. This confirms the value; Compose doesn't report sources, so the lines shown are ConfigTrace's own analysis.
 - **Override files:** `compose.override.yaml` is merged as `docker compose up` does. You can turn this off.
 - **Your choice of inputs:** use the default `.env` or pick other interpolation files. IntelliJ's own environment variables are left out unless you opt in.
 - **Search and filters:** search by name, or show only different, missing or unknown values.
-- **Masked by default:** values with sensitive names are hidden. You can reveal them, but copied rows stay masked.
+- **Masked by default:** values with sensitive names, and values built from them, are hidden. You can reveal them, but copied rows stay masked.
 - **Copy as Markdown:** paste rows straight into a pull request.
 
 All examples use the synthetic project in [`fixtures/two-service`](fixtures/two-service).

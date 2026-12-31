@@ -1,5 +1,6 @@
 package io.github.pavanraotk.configtrace.compose.core.interpolation;
 
+import io.github.pavanraotk.configtrace.compose.core.masking.SensitiveNames;
 import io.github.pavanraotk.configtrace.compose.core.model.Reference;
 import io.github.pavanraotk.configtrace.compose.core.model.Reference.Outcome;
 import io.github.pavanraotk.configtrace.compose.core.model.SourceLocation;
@@ -20,10 +21,11 @@ public final class Interpolator {
     }
 
     /**
-     * @param value  value, or null if the variable may be set but its value cannot be determined
-     * @param source declaring file line, or null for the process environment
+     * @param value     value, or null if the variable may be set but its value cannot be determined
+     * @param source    declaring file line, or null for the process environment
+     * @param sensitive true if the value was built from a sensitive variable, whatever this one is called
      */
-    public record Binding(String value, SourceLocation source) {
+    public record Binding(String value, SourceLocation source, boolean sensitive) {
         @Override
         public String toString() {
             return "Binding " + source;
@@ -118,11 +120,11 @@ public final class Interpolator {
                 if (present) {
                     return resolved(name, binding);
                 }
-                references.add(new Reference(name, Outcome.DEFAULTED, null));
+                refer(name, Outcome.DEFAULTED, null);
                 return expand(argument, depth + 1);
             }
             case '+' -> {
-                references.add(new Reference(name, Outcome.ALTERNATE, present ? binding.source() : null));
+                refer(name, Outcome.ALTERNATE, present ? binding : null);
                 return present ? expand(argument, depth + 1) : "";
             }
             default -> {
@@ -130,7 +132,7 @@ public final class Interpolator {
                     return resolved(name, binding);
                 }
                 // The author's message is not repeated: it is free text and may be sensitive.
-                references.add(new Reference(name, Outcome.REQUIRED_MISSING, null));
+                refer(name, Outcome.REQUIRED_MISSING, null);
                 throw new Failure("Required variable " + name + " is not set");
             }
         }
@@ -139,15 +141,25 @@ public final class Interpolator {
     private String plain(String name) throws Failure {
         Binding binding = find(name);
         if (binding == null) {
-            references.add(new Reference(name, Outcome.MISSING, null));
+            refer(name, Outcome.MISSING, null);
             return "";
         }
         return resolved(name, binding);
     }
 
     private String resolved(String name, Binding binding) {
-        references.add(new Reference(name, Outcome.RESOLVED, binding.source()));
+        refer(name, Outcome.RESOLVED, binding);
         return binding.value();
+    }
+
+    private void refer(String name, Outcome outcome, Binding binding) {
+        references.add(reference(name, outcome, binding));
+    }
+
+    /** Records a lookup, carrying sensitivity over from the value found. */
+    public static Reference reference(String name, Outcome outcome, Binding binding) {
+        return new Reference(name, outcome, binding == null ? null : binding.source(),
+                SensitiveNames.matches(name) || (binding != null && binding.sensitive()));
     }
 
     private Binding find(String name) throws Failure {

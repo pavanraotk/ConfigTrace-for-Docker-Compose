@@ -22,7 +22,7 @@ class InterpolatorTest {
     private static final Map<String, String> VARIABLES = Map.of("SET", "value", "BLANK", "", "_a1", "x");
 
     private static Result evaluate(String template) {
-        return Interpolator.evaluate(template, name -> VARIABLES.containsKey(name) ? new Binding(VARIABLES.get(name), null) : null);
+        return Interpolator.evaluate(template, name -> VARIABLES.containsKey(name) ? new Binding(VARIABLES.get(name), null, false) : null);
     }
 
     @ParameterizedTest
@@ -84,7 +84,7 @@ class InterpolatorTest {
     @Test
     void variablesControlledByComposeAreNotGuessed() {
         assertNotNull(evaluate("${COMPOSE_PROJECT_NAME}").error());
-        assertNotNull(Interpolator.evaluate("$X", name -> new Binding(null, null)).error());
+        assertNotNull(Interpolator.evaluate("$X", name -> new Binding(null, null, false)).error());
     }
 
     @Test

@@ -11,6 +11,7 @@ import io.github.pavanraotk.configtrace.compose.core.model.Analysis;
 import io.github.pavanraotk.configtrace.compose.core.model.Diagnostic.Code;
 import io.github.pavanraotk.configtrace.compose.core.model.ResolvedVariable;
 import io.github.pavanraotk.configtrace.compose.core.model.ValueState;
+import io.github.pavanraotk.configtrace.compose.core.report.Explanation;
 import io.github.pavanraotk.configtrace.compose.core.report.Matrix;
 import io.github.pavanraotk.configtrace.compose.core.report.MatrixReport;
 import io.github.pavanraotk.configtrace.compose.core.resolution.ComposeRules;
@@ -25,6 +26,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Resolution, masking and reporting on in-memory files: no disk access and no Docker. */
@@ -166,6 +168,40 @@ class EnvironmentResolverTest {
         String report = MatrixReport.markdown(resolve(
                 "services: {s: {environment: {URL: 'pg://${DB_PASSWORD}@h'}}, t: {environment: {URL: 'pg://private@h'}}}"));
         assertFalse(report.contains("private"));
+    }
+
+    /** Every route a secret can take to a variable with an ordinary name, under every Compose version's rules. */
+    @ParameterizedTest
+    @EnumSource(ComposeRules.class)
+    void secretsPassedThroughOtherVariablesAreMasked(ComposeRules rules) {
+        file(".env", "DB_PASSWORD=private\nALIAS=${DB_PASSWORD}\nSECOND=x${ALIAS}\nPLAIN=visible\n");
+        file("s.env", "API_TOKEN=private\nLOCAL=$API_TOKEN\nCHAINED=$LOCAL\nFROM_INPUT=$SECOND\nBEATEN=$ALIAS\nALIAS\n");
+        file("compose.yaml", """
+                services:
+                  s:
+                    env_file: s.env
+                    environment:
+                      ONE: ${ALIAS}
+                      TWO: pg://${SECOND}@h
+                      DEFAULTED: ${NOPE:-$ALIAS}
+                      BEATEN: inline
+                      SECOND:
+                      ORDINARY: ${PLAIN}
+                  t:
+                    environment: ["LISTED=${ALIAS}", "ONE=private"]
+                """);
+        Matrix matrix = Matrix.of(resolve(List.of(), rules));
+        for (Matrix.Row row : matrix.rows()) {
+            boolean expected = !row.name().equals("ORDINARY");
+            assertEquals(expected, row.sensitive(), row.name());
+            for (Matrix.Cell cell : row.cells()) {
+                assertFalse(cell.text(row.sensitive()).contains("private"), row.name());
+                assertFalse(Explanation.of(row, cell, false).stream().anyMatch(l -> l.text().contains("private")), row.name());
+            }
+        }
+        String report = MatrixReport.markdown(matrix.services(), matrix.rows());
+        assertFalse(report.contains("private"), report);
+        assertTrue(report.contains("| ORDINARY | visible |"), report);
     }
 
     @Test

@@ -21,14 +21,13 @@ public final class SensitiveNames {
         return PATTERNS.stream().anyMatch(normalised::contains);
     }
 
-    /** Also true if any declaration was built from a sensitive variable, for example a URL containing a password. */
+    /**
+     * Also true if any declaration was built from a sensitive variable, directly or through others, for example a
+     * URL containing a password.
+     */
     public static boolean isSensitive(ResolvedVariable variable) {
         return matches(variable.name())
-                || (variable.winner() != null && usesSensitive(variable.winner()))
-                || variable.overridden().stream().anyMatch(SensitiveNames::usesSensitive);
-    }
-
-    private static boolean usesSensitive(Declaration declaration) {
-        return declaration.references().stream().anyMatch(r -> matches(r.name()));
+                || (variable.winner() != null && variable.winner().usesSensitive())
+                || variable.overridden().stream().anyMatch(Declaration::usesSensitive);
     }
 }
