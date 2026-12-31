@@ -24,7 +24,8 @@ public final class AnalysisRunner {
      * @param skippedBecause explanation shown when {@code cli} is null
      */
     public static Outcome run(
-            ResolutionContext context, SourceReader reader, ComposeCli cli, String skippedBecause, BooleanSupplier cancelled) {
+            ResolutionContext invocation, SourceReader reader, ComposeCli cli, String skippedBecause, BooleanSupplier cancelled) {
+        ResolutionContext context = cli == null ? invocation : invocation.withRules(cli.rules(invocation, cancelled));
         Map<Path, Optional<String>> seen = new LinkedHashMap<>();
         Analysis analysis = EnvironmentResolver.resolve(context, path -> seen.computeIfAbsent(path, reader::read));
         Set<Path> files = Set.copyOf(seen.keySet());

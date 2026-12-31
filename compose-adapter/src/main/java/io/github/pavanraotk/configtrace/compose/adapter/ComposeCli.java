@@ -1,5 +1,6 @@
 package io.github.pavanraotk.configtrace.compose.adapter;
 
+import io.github.pavanraotk.configtrace.compose.core.resolution.ComposeRules;
 import io.github.pavanraotk.configtrace.compose.core.resolution.ResolutionContext;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,7 +18,7 @@ import java.util.function.BooleanSupplier;
 /**
  * Runs {@code docker compose config}, which renders configuration and never starts, builds or pulls anything.
  *
- * <p>Arguments are passed as a list, never through a shell. Only {@code config --format json} is used:
+ * <p>Arguments are passed as a list, never through a shell. Besides {@code version}, only {@code config --format json} is used:
  * {@code config --environment} prints the entire process environment, including unrelated secrets.
  */
 public final class ComposeCli {
@@ -55,8 +56,37 @@ public final class ComposeCli {
      * @param cancelled polled while waiting; the process is killed when it returns true
      */
     public NativeResult config(ResolutionContext context, BooleanSupplier cancelled) {
-        ProcessBuilder builder = new ProcessBuilder(arguments(docker, context))
-                .directory(context.projectDirectory().toFile());
+        Output output = run(arguments(docker, context), context, cancelled);
+        if (output.failure() != null) {
+            return NativeResult.failed(output.failure());
+        }
+        return output.exitValue() == 0
+                ? NativeConfigParser.parse(output.stdout())
+                : NativeResult.failed(NativeResult.Failure.classify(output.stderr()));
+    }
+
+    /** Returns the lookup rules of the installed version, or the current ones if it cannot be determined. */
+    public ComposeRules rules(ResolutionContext context, BooleanSupplier cancelled) {
+        Output output = run(List.of(docker.toString(), "compose", "version", "--short"), context, cancelled);
+        return output.failure() == null && output.exitValue() == 0 ? ComposeRules.of(output.stdout()) : ComposeRules.CURRENT;
+    }
+
+    /** @param failure null if the process ran to its end, whatever its exit value */
+    private record Output(NativeResult.Failure failure, int exitValue, String stdout, String stderr) {
+
+        static Output failed(NativeResult.Failure failure) {
+            return new Output(failure, -1, "", "");
+        }
+
+        /** Omits the streams, which can contain secrets. */
+        @Override
+        public String toString() {
+            return "Output " + failure + " " + exitValue;
+        }
+    }
+
+    private Output run(List<String> command, ResolutionContext context, BooleanSupplier cancelled) {
+        ProcessBuilder builder = new ProcessBuilder(command).directory(context.projectDirectory().toFile());
         Map<String, String> environment = builder.environment();
         environment.clear();
         environment.putAll(context.processEnvironment());
@@ -65,35 +95,29 @@ public final class ComposeCli {
         try {
             process = builder.start();
         } catch (IOException e) {
-            return NativeResult.failed(NativeResult.Failure.UNAVAILABLE);
+            return Output.failed(NativeResult.Failure.UNAVAILABLE);
         }
         try {
             process.getOutputStream().close();
-            CompletableFuture<String> output = read(process.getInputStream());
-            CompletableFuture<String> errors = read(process.getErrorStream());
+            CompletableFuture<String> stdout = read(process.getInputStream());
+            CompletableFuture<String> stderr = read(process.getErrorStream());
             long deadline = System.nanoTime() + timeout.toNanos();
             while (!process.waitFor(50, TimeUnit.MILLISECONDS)) {
                 if (cancelled.getAsBoolean()) {
-                    return NativeResult.failed(NativeResult.Failure.CANCELLED);
+                    return Output.failed(NativeResult.Failure.CANCELLED);
                 }
                 if (System.nanoTime() > deadline) {
-                    return NativeResult.failed(NativeResult.Failure.TIMED_OUT);
+                    return Output.failed(NativeResult.Failure.TIMED_OUT);
                 }
             }
-            String json = output.join();
-            String stderr = errors.join();
-            if (cancelled.getAsBoolean()) {
-                // Compose can finish before the first poll; a cancelled check must still not verify anything.
-                return NativeResult.failed(NativeResult.Failure.CANCELLED);
-            }
-            return process.exitValue() == 0
-                    ? NativeConfigParser.parse(json)
-                    : NativeResult.failed(NativeResult.Failure.classify(stderr));
+            Output output = new Output(null, process.exitValue(), stdout.join(), stderr.join());
+            // Compose can finish before the first poll; a cancelled check must still not verify anything.
+            return cancelled.getAsBoolean() ? Output.failed(NativeResult.Failure.CANCELLED) : output;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return NativeResult.failed(NativeResult.Failure.CANCELLED);
+            return Output.failed(NativeResult.Failure.CANCELLED);
         } catch (IOException | CompletionException e) {
-            return NativeResult.failed(NativeResult.Failure.UNREADABLE_OUTPUT);
+            return Output.failed(NativeResult.Failure.UNREADABLE_OUTPUT);
         } finally {
             // docker runs compose as a child process, so stop that as well.
             process.descendants().forEach(ProcessHandle::destroyForcibly);

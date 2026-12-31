@@ -17,6 +17,7 @@ import io.github.pavanraotk.configtrace.compose.core.model.ServiceEnvironment;
 import io.github.pavanraotk.configtrace.compose.core.model.ValueState;
 import io.github.pavanraotk.configtrace.compose.core.report.MatrixReport;
 import io.github.pavanraotk.configtrace.compose.core.resolution.ComposeFiles;
+import io.github.pavanraotk.configtrace.compose.core.resolution.ComposeRules;
 import io.github.pavanraotk.configtrace.compose.core.resolution.EnvironmentResolver;
 import io.github.pavanraotk.configtrace.compose.core.resolution.ResolutionContext;
 import io.github.pavanraotk.configtrace.compose.core.resolution.SourceReader;
@@ -48,6 +49,7 @@ class AcceptanceTest {
         }
     };
     private static Path docker;
+    private static ComposeRules rules;
 
     @TempDir
     Path dir;
@@ -55,11 +57,13 @@ class AcceptanceTest {
     @BeforeAll
     static void findDocker() {
         docker = Arrays.stream(System.getenv("PATH").split(File.pathSeparator))
-                .map(p -> Path.of(p, "docker")).filter(Files::isExecutable).map(Path::toAbsolutePath).findFirst().orElse(null);
+                .map(p -> Path.of(p, File.separatorChar == '\\' ? "docker.exe" : "docker")).filter(Files::isExecutable).map(Path::toAbsolutePath).findFirst().orElse(null);
         if (docker == null && System.getenv("CI") != null) {
             fail("Docker Compose is required in CI: parity must not be skipped silently");
         }
         assumeTrue(docker != null, "docker not found");
+        ResolutionContext any = new ResolutionContext(List.of(Path.of("compose.yaml")), List.of(), requiredEnvironment());
+        rules = new ComposeCli(docker, Duration.ofSeconds(30)).rules(any, () -> false);
     }
 
     @Test
@@ -117,6 +121,21 @@ class AcceptanceTest {
         Analysis analysis = verifiedYaml("services: {s: {image: x, env_file: [a.env, b.env]}}");
         assertVerified(analysis);
         assertValue(analysis, "s", "A", "two", "b.env:1", "a.env:1");
+    }
+
+    @Test
+    @DisplayName("T02 Lookups inside env files follow the installed version's rules")
+    void envFileLookups() {
+        write(".env", "INPUT=dotenv\n");
+        write("a.env", "INPUT=a\nX=a\nX=a2\nINLINE=a\nBARE=a\n");
+        write("b.env", "X=b\nFROM_INPUT=${INPUT}\nFROM_FILES=${X}\nFROM_INLINE=${INLINE}\nGONE=${UNSET-default}\nBARE\nINPUT\n");
+        assertVerified(verifiedYaml(
+                "services: {s: {image: x, env_file: [a.env, b.env], environment: {INLINE: inline, UNSET: }}}"));
+
+        write("one.env", "X=one\nY=one\n");
+        write("two.env", "X=two\nSEEN=${X}\nEARLIER=${Y}\nY=two\nY\n");
+        write("compose.yaml", "services: {s: {image: x, environment: {SEEN: , EARLIER: , Y: }}}");
+        assertVerified(verified(dir.resolve("compose.yaml"), List.of(dir.resolve("one.env"), dir.resolve("two.env")), Map.of()));
     }
 
     @Test
@@ -453,13 +472,15 @@ class AcceptanceTest {
         return EnvironmentResolver.resolve(context(file, envFiles, process), READER);
     }
 
-    /** A minimal environment: docker needs PATH, and HOME to find its compose plugin. */
+    private static Map<String, String> requiredEnvironment() {
+        return ProcessEnvironment.requiredOnly(System.getenv());
+    }
+
     private static ResolutionContext context(Path file, List<Path> envFiles, Map<String, String> process) {
         List<Path> files = Stream.concat(Stream.of(file), ComposeFiles.defaultOverride(file, READER).stream()).toList();
         Map<String, String> environment = new HashMap<>(process);
-        environment.put("PATH", System.getenv("PATH"));
-        environment.put("HOME", System.getProperty("user.home"));
-        return new ResolutionContext(files, envFiles, environment);
+        environment.putAll(requiredEnvironment());
+        return new ResolutionContext(files, envFiles, environment, rules);
     }
 
     private static ResolvedVariable variable(Analysis analysis, String service, String name) {

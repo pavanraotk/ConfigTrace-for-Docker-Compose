@@ -126,9 +126,10 @@ public final class EnvironmentResolver {
             interpolationComplete &= file.reliable();
             Map<String, Binding> own = new HashMap<>();
             for (EnvFile.Entry entry : file.entries()) {
-                // Expressions in the file see the process, then earlier files, then earlier lines.
-                Lookup lookup = name -> first(process(name), interpolation.get(name), own.get(name));
-                Declaration declaration = declare(entry, lookup);
+                Lookup lookup = context.rules() == ComposeRules.CURRENT
+                        ? name -> first(process(name), own.get(name), interpolation.get(name))
+                        : name -> first(process(name), interpolation.get(name), own.get(name));
+                Declaration declaration = declare(entry, lookup, lookup);
                 if (declaration != null) {
                     own.put(entry.name(), new Binding(declaration.value(), entry.location()));
                 }
@@ -158,12 +159,12 @@ public final class EnvironmentResolver {
     }
 
     /** Evaluates an env-file line. Returns null for a bare name that nothing supplies, which Compose ignores. */
-    private Declaration declare(EnvFile.Entry entry, Lookup lookup) {
+    private Declaration declare(EnvFile.Entry entry, Lookup lookup, Lookup bareNameLookup) {
         if (entry.unsupported() != null) {
             return unknown(Layer.ENV_FILE, entry.location(), List.of());
         }
         if (entry.template() == null) {
-            Declaration inherited = inherit(Layer.ENV_FILE, entry.name(), entry.location(), lookup);
+            Declaration inherited = inherit(Layer.ENV_FILE, entry.name(), entry.location(), bareNameLookup);
             return inherited.state() == ValueState.UNSET ? null : inherited;
         }
         if (entry.literal()) {
@@ -222,9 +223,12 @@ public final class EnvironmentResolver {
         }
 
         ServiceEnvironment resolve() {
-            distinctEnvFiles().forEach(this::loadEnvFile);
-            List<InterpolatedField> fields = evaluateFields(); // Needs env_file names, for gap detection.
             service.environment().forEach(this::addInline);
+            Map<String, List<Declaration>> inline = new LinkedHashMap<>(declarations);
+            declarations.clear();
+            distinctEnvFiles().forEach((path, reference) -> loadEnvFile(path, reference, inline));
+            List<InterpolatedField> fields = evaluateFields(); // Needs env_file names, for gap detection.
+            inline.forEach((name, all) -> all.forEach(declaration -> add(name, declaration)));
 
             TreeMap<String, ResolvedVariable> variables = new TreeMap<>();
             declarations.forEach((name, all) -> variables.put(name, choose(name, all)));
@@ -260,7 +264,8 @@ public final class EnvironmentResolver {
             return distinct;
         }
 
-        private void loadEnvFile(String writtenPath, ComposeModel.EnvFileReference reference) {
+        private void loadEnvFile(
+                String writtenPath, ComposeModel.EnvFileReference reference, Map<String, List<Declaration>> inline) {
             Path path = toPath(writtenPath);
             Optional<String> content = reader.read(path);
             if (content.isEmpty()) {
@@ -279,21 +284,30 @@ public final class EnvironmentResolver {
             envFilesComplete &= file.reliable();
 
             Map<String, Binding> earlierFiles = new HashMap<>();
-            declarations.forEach((name, all) ->
-                    earlierFiles.put(name, new Binding(all.getLast().value(), all.getLast().location())));
+            declarations.keySet().forEach(name -> earlierFiles.put(name, latest(declarations, name)));
             Map<String, Binding> own = new HashMap<>();
             for (EnvFile.Entry entry : file.entries()) {
-                // Observed in Compose 2.34: earlier env_files, then interpolation inputs, then earlier lines.
-                Lookup lookup = name -> first(earlierFiles.get(name),
-                        first(process(name), interpolation.get(name)),
-                        own.get(name),
-                        interpolationComplete ? null : new Binding(null, null));
-                Declaration declaration = declare(entry, lookup);
+                Binding unreadable = interpolationComplete ? null : new Binding(null, null);
+                Declaration declaration;
+                if (context.rules() == ComposeRules.BEFORE_2_35) {
+                    Lookup lookup = name -> first(
+                            earlierFiles.get(name), process(name), interpolation.get(name), own.get(name), unreadable);
+                    declaration = declare(entry, lookup, lookup);
+                } else {
+                    // An unreadable input would outrank everything after it, so nothing later can be trusted.
+                    Lookup inputs = name -> first(process(name), interpolation.get(name), unreadable, latest(inline, name));
+                    declaration = declare(entry, name -> first(inputs.find(name), latest(declarations, name)), inputs);
+                }
                 if (declaration != null) {
                     own.put(entry.name(), new Binding(declaration.value(), entry.location()));
                     add(entry.name(), declaration);
                 }
             }
+        }
+
+        private static Binding latest(Map<String, List<Declaration>> from, String name) {
+            Declaration last = from.containsKey(name) ? from.get(name).getLast() : null;
+            return last == null || last.state() == ValueState.UNSET ? null : new Binding(last.value(), last.location());
         }
 
         private Path toPath(String value) {

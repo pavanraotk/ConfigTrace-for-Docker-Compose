@@ -2,3 +2,5 @@
 /gradlew        text eol=lf
 *.bat           text eol=crlf
 *.jar           binary
+# Tests check exact line contents
+/fixtures/**    text eol=lf

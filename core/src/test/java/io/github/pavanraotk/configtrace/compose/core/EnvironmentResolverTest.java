@@ -13,6 +13,7 @@ import io.github.pavanraotk.configtrace.compose.core.model.ResolvedVariable;
 import io.github.pavanraotk.configtrace.compose.core.model.ValueState;
 import io.github.pavanraotk.configtrace.compose.core.report.Matrix;
 import io.github.pavanraotk.configtrace.compose.core.report.MatrixReport;
+import io.github.pavanraotk.configtrace.compose.core.resolution.ComposeRules;
 import io.github.pavanraotk.configtrace.compose.core.resolution.EnvironmentResolver;
 import io.github.pavanraotk.configtrace.compose.core.resolution.ResolutionContext;
 import java.nio.file.Path;
@@ -20,8 +21,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Resolution, masking and reporting on in-memory files: no disk access and no Docker. */
@@ -41,6 +44,12 @@ class EnvironmentResolverTest {
                 path -> Optional.ofNullable(files.get(path)));
     }
 
+    private Analysis resolve(List<String> envFiles, ComposeRules rules) {
+        return EnvironmentResolver.resolve(
+                new ResolutionContext(List.of(ROOT.resolve("compose.yaml")), envFiles.stream().map(ROOT::resolve).toList(), Map.of(), rules),
+                path -> Optional.ofNullable(files.get(path)));
+    }
+
     private Analysis resolve(String yaml) {
         file("compose.yaml", yaml);
         return resolve(List.of(), Map.of());
@@ -52,6 +61,43 @@ class EnvironmentResolverTest {
 
     private static List<Code> codes(Analysis analysis) {
         return analysis.diagnostics().stream().map(d -> d.code()).toList();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "2.34.0-desktop.1, BEFORE_2_35", "v2.35.0, BEFORE_2_39", "2.38.2, BEFORE_2_39", "2.39.0, CURRENT", "2.40.3, CURRENT",
+        "5.1.3, CURRENT", "v5.8.1, CURRENT", "'', CURRENT", "dev, CURRENT"
+    })
+    void rulesFollowTheComposeVersion(String version, ComposeRules expected) {
+        assertEquals(expected, ComposeRules.of(version + "\n"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        // Within b.env: X is in .env and both files, Y only in both files, Z also inline. Then ${X} within two.env.
+        "BEFORE_2_35, a, a, a, one", "BEFORE_2_39, dotenv, b, inline, one", "CURRENT, dotenv, b, inline, two"
+    })
+    void envFileLookupsDependOnTheRules(ComposeRules rules, String x, String y, String z, String second) {
+        file(".env", "X=dotenv\n");
+        file("a.env", "X=a\nY=a\nZ=a\n");
+        file("b.env", "X=b\nY=b\nZ=b\nSEEN_X=${X}\nSEEN_Y=${Y}\nSEEN_Z=${Z}\n");
+        file("compose.yaml", "services: {s: {env_file: [a.env, b.env], environment: {Z: inline}}}");
+        Analysis analysis = resolve(List.of(), rules);
+        assertEquals(List.of(x, y, z), Stream.of("SEEN_X", "SEEN_Y", "SEEN_Z").map(n -> variable(analysis, n).value()).toList());
+
+        file("one.env", "X=one\n");
+        file("two.env", "X=two\nSEEN=${X}\n");
+        file("compose.yaml", "services: {s: {environment: {SEEN: }}}");
+        assertEquals(second, variable(resolve(List.of("one.env", "two.env"), rules), "SEEN").value());
+    }
+
+    @Test
+    void anUnreadableInputMakesEnvFileLookupsUnknown() {
+        file("a.env", "X=a\nSEEN=${X}\n");
+        file("compose.yaml", "services: {s: {env_file: a.env}}");
+        for (ComposeRules rules : List.of(ComposeRules.BEFORE_2_39, ComposeRules.CURRENT)) {
+            assertEquals(ValueState.UNKNOWN, variable(resolve(List.of("nope.env"), rules), "SEEN").state());
+        }
     }
 
     @Test

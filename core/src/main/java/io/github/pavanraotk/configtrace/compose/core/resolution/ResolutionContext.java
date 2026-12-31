@@ -13,9 +13,10 @@ import java.util.stream.Collectors;
  * @param interpolationFiles explicit {@code --env-file} paths, in order; empty means the project's .env, if any
  * @param processEnvironment process variables to simulate; {@code COMPOSE_*} settings are removed so that
  *                           they cannot silently change which files or profiles are used
+ * @param rules              lookup rules of the Compose version being explained
  */
 public record ResolutionContext(
-        List<Path> composeFiles, List<Path> interpolationFiles, Map<String, String> processEnvironment) {
+        List<Path> composeFiles, List<Path> interpolationFiles, Map<String, String> processEnvironment, ComposeRules rules) {
 
     public ResolutionContext {
         if (composeFiles.isEmpty()) {
@@ -26,6 +27,15 @@ public record ResolutionContext(
         processEnvironment = processEnvironment.entrySet().stream()
                 .filter(e -> !e.getKey().startsWith("COMPOSE_"))
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
+    /** Uses the rules of current Compose releases. */
+    public ResolutionContext(List<Path> composeFiles, List<Path> interpolationFiles, Map<String, String> processEnvironment) {
+        this(composeFiles, interpolationFiles, processEnvironment, ComposeRules.CURRENT);
+    }
+
+    public ResolutionContext withRules(ComposeRules newRules) {
+        return new ResolutionContext(composeFiles, interpolationFiles, processEnvironment, newRules);
     }
 
     public Path projectDirectory() {
