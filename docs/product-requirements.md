@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 0.1.0 |
-| Status | P0 implemented and tried by hand in IntelliJ IDEA 2026.3 on macOS; not yet released |
+| Version | 0.1.1 |
+| Status | Released on GitHub and uploaded to the JetBrains Marketplace, awaiting review. 0.1.0 was tried by hand in IntelliJ IDEA 2026.3 on macOS |
 | Platform | IntelliJ IDEA 2025.3+, subject to Plugin Verifier |
 | Business model | Free and open source |
 
@@ -116,7 +116,7 @@ the process environment. The brief did not mention this case.
 **Release gate:** all supported fixture results agree with native Compose, and unsupported constructs produce
 explicit diagnostics.
 
-## Out of scope for 0.1.0
+## Out of scope for 0.1.x
 
 - `include`, `extends`, anchors, YAML merge keys, `!reset` and `!override`
 - Arbitrary multi-file overlays. The default override file, such as `compose.override.yaml`, **is** supported
@@ -125,6 +125,6 @@ explicit diagnostics.
 - Secret discovery based on arbitrary value content
 - Kubernetes, Terraform and credential rotation
 - AI integration, standalone CLI and paid licensing
-- Unsaved editor content: 0.1.0 reads saved files only
+- Unsaved editor content: only saved files are read, and unsaved changes are flagged
 
 Anything excluded that could affect a result must be surfaced as unsupported.
