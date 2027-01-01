@@ -27,6 +27,8 @@ The same key and token can serve both plugins. Add yourself under **Required rev
 
 ## First version
 
+Done on 1 January 2027, and kept for reference. 0.1.1 was the first version published by the workflow.
+
 The plugin ID, `io.github.pavanraotk.configtrace.compose`, can never change after the first upload.
 
 1. Check that the Build workflow is green on `main`.
