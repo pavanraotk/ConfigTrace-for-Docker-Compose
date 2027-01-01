@@ -64,7 +64,9 @@ defaulted value can also be empty.
 - The plugin does not run Compose in untrusted projects. Files are still parsed and shown, unverified.
 - If any file changes between parsing and the native check, nothing is marked verified.
 - Search matches names only, and copied rows are masked even while values are revealed.
-- Saved settings hold only the chosen file path and two switches, never values.
+- Saved settings hold only the chosen file path and three switches, never values.
+- Grouping is display only. `VariableGroup` in `core` splits finished matrix rows by name, and the table model adds heading
+  rows. A heading never reveals values, and copying it copies its matching variables, masked.
 
 ## Process environment
 

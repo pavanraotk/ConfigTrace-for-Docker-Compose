@@ -34,7 +34,8 @@ public final class Explanation {
                     : "Not declared for this service", null));
             return lines;
         }
-        lines.add(new Line(variable.verified() ? "Verified by Docker Compose" : "Not verified by Docker Compose", null));
+        lines.add(new Line(variable.verified()
+                ? "Value verified by Docker Compose. Sources are ConfigTrace's own analysis" : "Not verified by Docker Compose", null));
         if (variable.winner() == null) {
             lines.add(new Line("Reported by Docker Compose, but no declaration was found", null));
             return lines;
