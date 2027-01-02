@@ -57,6 +57,10 @@ The container receives `APP_PORT`, but the Compose file never sees it. ConfigTra
 | DB_PASSWORD | •••••• | •••••• | Masked |
 | LOG_LEVEL | DEBUG | INFO | Different |
 
+Group variables that share a prefix to keep long lists readable. Each group still counts what it contains:
+
+![Variables starting with DB_ grouped under one heading that counts different, missing and masked variables](docs/images/grouped-view.png)
+
 ### Features
 
 - **Checked by Docker Compose:** a value is marked verified only when `docker compose config` agrees. If they disagree, it is shown as unknown. This confirms the value; Compose doesn't report sources, so the lines shown are ConfigTrace's own analysis.
