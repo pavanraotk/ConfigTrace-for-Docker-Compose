@@ -20,6 +20,13 @@
     ]]></description>
 
     <change-notes><![CDATA[
+    <h3>0.1.2</h3>
+    <ul>
+      <li>Group variables by prefix, such as <code>DB_</code>. Closed groups still show how many variables are different,
+          missing, unknown, masked or not verified.</li>
+      <li>A notice states what the analysis does not cover.</li>
+      <li>Explanations now say that Docker Compose verifies the value, not the source lines.</li>
+    </ul>
     <h3>0.1.1</h3>
     <ul>
       <li>Security fix: a secret passed through another variable, such as <code>ALIAS=${DB_PASSWORD}</code>, is now masked

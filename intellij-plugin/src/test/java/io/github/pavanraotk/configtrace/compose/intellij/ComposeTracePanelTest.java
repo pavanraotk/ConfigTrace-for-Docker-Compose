@@ -13,10 +13,14 @@ import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess;
 import com.intellij.testFramework.LightVirtualFile;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.ui.InlineBanner;
+import com.intellij.util.ui.UIUtil;
 import io.github.pavanraotk.configtrace.compose.core.masking.SensitiveNames;
 import io.github.pavanraotk.configtrace.compose.core.report.Explanation;
 import io.github.pavanraotk.configtrace.compose.core.report.Matrix;
 import java.awt.datatransfer.DataFlavor;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,7 +29,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.KeyStroke;
+import javax.swing.SortOrder;
 
 /** Drives the tool window end to end against the installed Docker Compose, using synthetic files. */
 public class ComposeTracePanelTest extends BasePlatformTestCase {
@@ -57,6 +64,7 @@ public class ComposeTracePanelTest extends BasePlatformTestCase {
             // Settings are stored per project, and light tests share one.
             new TraceSettings(getProject()).setUseIdeEnvironment(false);
             new TraceSettings(getProject()).setIncludeOverride(true);
+            new TraceSettings(getProject()).setGrouped(false);
         } catch (Throwable e) {
             addSuppressedException(e);
         } finally {
@@ -185,6 +193,119 @@ public class ComposeTracePanelTest extends BasePlatformTestCase {
         assertEquals("Filters add up", 3, panel.table().getRowCount());
     }
 
+    public void testGroupingIsOptionalAndKeepsColumnsAndValues() {
+        analyse(panel::refresh);
+        assertEquals(List.of("APP_PORT", "DB_HOST", "DB_PASSWORD", "LOG_LEVEL"), names());
+        panel.setGrouped(true);
+        assertEquals(List.of("APP_PORT", "DB_* (2)", "DB_HOST", "DB_PASSWORD", "LOG_LEVEL"), names());
+        assertEquals(List.of("Variable", "api", "worker", "Status"), columns());
+        assertEquals("", cell("DB_* (2)", 1));
+        var widths = panel.table().getColumnModel();
+        assertTrue("Summaries need room", widths.getColumn(3).getPreferredWidth() > widths.getColumn(1).getPreferredWidth());
+        assertEquals("postgres", cell("DB_HOST", 1));
+        select("LOG_LEVEL", 1);
+        assertTrue(explanation(), explanation().contains("Winner: compose.yaml:8"));
+        panel.setGrouped(false);
+        assertEquals(List.of("APP_PORT", "DB_HOST", "DB_PASSWORD", "LOG_LEVEL"), names());
+    }
+
+    public void testGroupedViewIsRemembered() {
+        panel.setGrouped(true);
+        var reopened = new ComposeTracePanel(getProject(), dir.resolve("compose.yaml"), System::getenv);
+        Disposer.register(getTestRootDisposable(), reopened);
+        reopened.refresh();
+        PlatformTestUtil.waitWithEventsDispatching("Analysis did not finish", () -> reopened.result() != null, 20);
+        assertEquals("DB_* (2)", reopened.table().getValueAt(1, 0));
+    }
+
+    public void testClosedGroupStillShowsWhatItContains() {
+        analyse(panel::refresh);
+        panel.setGrouped(true);
+        panel.collapseAll();
+        assertEquals(List.of("APP_PORT", "DB_* (2)", "LOG_LEVEL"), names());
+        assertEquals("1 different · 1 missing · 1 masked", cell("DB_* (2)", 3));
+        select("DB_* (2)", 1);
+        assertTrue(explanation(), explanation().contains("1 masked"));
+        assertTrue(explanation(), explanation().contains("Grouped by name only"));
+
+        analyse(panel::refresh);
+        assertEquals("Refreshing keeps groups closed", List.of("APP_PORT", "DB_* (2)", "LOG_LEVEL"), names());
+        panel.expandAll();
+        assertEquals(5, panel.table().getRowCount());
+    }
+
+    public void testSearchOpensClosedGroupsAndFiltersKeepHeadings() {
+        analyse(panel::refresh);
+        panel.setGrouped(true);
+        panel.collapseAll();
+        panel.search().setText("HoSt");
+        assertEquals(List.of("DB_* (1 of 2)", "DB_HOST"), names());
+        assertEquals("The summary covers hidden variables too", "1 different · 1 missing · 1 masked", cell("DB_* (1 of 2)", 3));
+        panel.search().setText("synthetic");
+        assertEquals("Values are never searched", 0, panel.table().getRowCount());
+        panel.search().setText("");
+        assertEquals(List.of("APP_PORT", "DB_* (2)", "LOG_LEVEL"), names());
+
+        panel.differentFilter().doClick();
+        assertEquals(List.of("APP_PORT", "DB_* (1 of 2)", "LOG_LEVEL"), names());
+        panel.search().setText("password");
+        assertEquals("Search and filters apply together", 0, panel.table().getRowCount());
+    }
+
+    public void testHeadingsOpenWithTheMouseAndEnter() {
+        analyse(panel::refresh);
+        panel.setGrouped(true);
+        click("DB_* (2)", 0, 1);
+        assertEquals("A click on the arrow closes the group", 3, panel.table().getRowCount());
+        click("DB_* (2)", 1, 1);
+        assertEquals("A click elsewhere only selects", 3, panel.table().getRowCount());
+        click("DB_* (2)", 1, 2);
+        assertEquals(5, panel.table().getRowCount());
+
+        select("DB_* (2)", 0);
+        var key = panel.table().getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .get(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0));
+        panel.table().getActionMap().get(key).actionPerformed(new ActionEvent(panel.table(), ActionEvent.ACTION_PERFORMED, ""));
+        assertEquals(3, panel.table().getRowCount());
+    }
+
+    public void testGroupedRowsStayMaskedAndCopyEachVariableOnce() throws Exception {
+        analyse(panel::refresh);
+        panel.setGrouped(true);
+        select("DB_* (2)", 0);
+        panel.toggleReveal();
+        assertEquals("A heading never reveals its group", SensitiveNames.MASK, cell("DB_PASSWORD", 1));
+        select("DB_PASSWORD", 1);
+        panel.toggleReveal();
+        assertEquals(SECRET, cell("DB_PASSWORD", 1));
+
+        panel.table().clearSelection();
+        for (Runnable fold : List.<Runnable>of(panel::expandAll, panel::collapseAll)) {
+            fold.run();
+            panel.copy();
+            String copied = CopyPasteManager.getInstance().getContents(DataFlavor.stringFlavor);
+            assertEquals(copied, 6, copied.lines().count());
+            assertTrue(copied, copied.contains("| DB_PASSWORD | " + SensitiveNames.MASK));
+            assertFalse(copied, copied.contains(SECRET) || copied.contains("DB_*"));
+        }
+    }
+
+    public void testSortingIsOnlyForTheFlatView() {
+        analyse(panel::refresh);
+        panel.table().getRowSorter().toggleSortOrder(0);
+        panel.table().getRowSorter().toggleSortOrder(0);
+        assertEquals(SortOrder.DESCENDING, panel.table().getRowSorter().getSortKeys().getFirst().getSortOrder());
+        assertEquals("LOG_LEVEL", names().getFirst());
+        panel.setGrouped(true);
+        panel.table().getRowSorter().toggleSortOrder(0);
+        assertEquals(List.of("APP_PORT", "DB_* (2)", "DB_HOST", "DB_PASSWORD", "LOG_LEVEL"), names());
+    }
+
+    public void testScopeNoticeIsAlwaysShown() {
+        assertNotNull(UIUtil.findComponentOfType(panel, InlineBanner.class));
+        assertTrue(ComposeTracePanel.SCOPE_NOTICE.contains("not evaluated"));
+    }
+
     public void testLongDiagnosticsWrapToTheAvailableWidth() {
         analyse(panel::refresh);
         var list = panel.diagnosticsList();
@@ -226,11 +347,7 @@ public class ComposeTracePanelTest extends BasePlatformTestCase {
 
         select("APP_PORT", 1);
         assertTrue(explanation(), explanation().contains("cannot see this value"));
-        var bounds = panel.table().getCellRect(row("APP_PORT"), 1, false);
-        var click = new MouseEvent(panel.table(), MouseEvent.MOUSE_CLICKED, 0, 0, bounds.x + 1, bounds.y + 1, 2, false);
-        for (var listener : panel.table().getMouseListeners()) {
-            listener.mouseClicked(click);
-        }
+        click("APP_PORT", 1, 2);
         var editor = FileEditorManager.getInstance(getProject()).getSelectedTextEditor();
         assertNotNull(editor);
         assertEquals("api.env", FileDocumentManager.getInstance().getFile(editor.getDocument()).getName());
@@ -258,6 +375,23 @@ public class ComposeTracePanelTest extends BasePlatformTestCase {
             names.add(panel.table().getColumnName(i));
         }
         return names;
+    }
+
+    private List<String> names() {
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < panel.table().getRowCount(); i++) {
+            names.add(panel.table().getValueAt(i, 0).toString());
+        }
+        return names;
+    }
+
+    /** Clicks at the left edge of a cell. In a heading's first column, that is the arrow. */
+    private void click(String name, int column, int count) {
+        var bounds = panel.table().getCellRect(row(name), column, false);
+        var click = new MouseEvent(panel.table(), MouseEvent.MOUSE_CLICKED, 0, 0, bounds.x + 1, bounds.y + 1, count, false, MouseEvent.BUTTON1);
+        for (var listener : panel.table().getMouseListeners()) {
+            listener.mouseClicked(click);
+        }
     }
 
     private int row(String name) {

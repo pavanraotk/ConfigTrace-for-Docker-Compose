@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Version | 0.1.1 |
-| Status | Released on GitHub and uploaded to the JetBrains Marketplace, awaiting review. 0.1.0 was tried by hand in IntelliJ IDEA 2026.3 on macOS |
+| Version | 0.1.2, in development |
+| Status | 0.1.1 is released on GitHub and uploaded to the JetBrains Marketplace, awaiting review. 0.1.0 was tried by hand in IntelliJ IDEA 2026.3 on macOS |
 | Platform | IntelliJ IDEA 2025.3+, subject to Plugin Verifier |
 | Business model | Free and open source |
 
@@ -69,6 +69,21 @@ That session also found three interface issues, since fixed, covered by tests an
 | FR-14 | Refresh analysis without modifying project files | Tool window |
 | FR-15 | Merge the default override file, as `docker compose up` does | `core`, tool window |
 | FR-16 | Use IntelliJ's own environment variables only if the user opts in | `compose-adapter`, tool window |
+
+## Added in 0.1.2
+
+Covered by automated tests. None of these change how values are resolved or verified.
+
+| ID | Requirement | Where |
+|---|---|---|
+| UX-001 | Case-insensitive search by variable name, combined with the filters. Values are never searched | Tool window |
+| UX-002 | Optional grouping by the text before the first underscore, if at least two variables share it. One level, and described as grouping by name only | `core`, tool window |
+| UX-003 | Flat and grouped views, Expand All and Collapse All. The chosen view is remembered per project; closed groups are remembered until the project closes. Search opens closed groups | Tool window |
+| UX-004 | Each group counts all its different, missing, unknown, masked, unverified and same variables, including those filtered out | `core`, tool window |
+| UX-005 | A permanent notice states what the analysis does not cover | Tool window |
+| UX-006 | The explanation says that Docker Compose verified the value, and that the sources are ConfigTrace's own analysis | `core` |
+
+Sorting by column is available in the flat view only, because it would separate variables from their group.
 
 ## Non-functional requirements
 

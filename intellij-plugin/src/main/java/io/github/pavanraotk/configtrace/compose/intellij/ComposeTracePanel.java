@@ -27,6 +27,8 @@ import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.DocumentAdapter;
+import com.intellij.ui.EditorNotificationPanel;
+import com.intellij.ui.InlineBanner;
 import com.intellij.ui.JBSplitter;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.components.JBCheckBox;
@@ -44,11 +46,14 @@ import io.github.pavanraotk.configtrace.compose.core.model.SourceLocation;
 import io.github.pavanraotk.configtrace.compose.core.report.Explanation;
 import io.github.pavanraotk.configtrace.compose.core.report.Matrix;
 import io.github.pavanraotk.configtrace.compose.core.report.MatrixReport;
+import io.github.pavanraotk.configtrace.compose.core.report.VariableGroup;
 import io.github.pavanraotk.configtrace.compose.core.resolution.ComposeFiles;
 import io.github.pavanraotk.configtrace.compose.core.resolution.ResolutionContext;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.nio.file.Files;
@@ -56,6 +61,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -64,9 +70,14 @@ import java.util.Set;
 import java.util.stream.Stream;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import javax.swing.AbstractAction;
+import javax.swing.Action;
 import javax.swing.DefaultListModel;
 import javax.swing.Icon;
+import javax.swing.InputMap;
+import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.RowFilter;
 import javax.swing.event.DocumentEvent;
@@ -78,16 +89,27 @@ import org.jetbrains.annotations.TestOnly;
 /** The tool window: inputs, search and filters, service matrix, explanation and diagnostics. */
 final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposable {
 
+    /** States what the analysis never covers, not that a difference was found. */
+    static final String SCOPE_NOTICE = "Analysis of the selected Compose files and interpolation inputs. Image defaults, "
+            + "entrypoint changes and docker compose run options are not evaluated, so a running container may have other values.";
+    private static final String TOGGLE_GROUP = "configtrace.toggleGroup";
+
     private static final Duration COMPOSE_TIMEOUT = Duration.ofSeconds(15);
 
     private final Project project;
     private final TraceSettings settings;
     private final Supplier<Map<String, String>> ideEnvironment;
 
-    private final MatrixTableModel tableModel = new MatrixTableModel();
-    private final JBTable table = new JBTable(tableModel);
-    private final TableRowSorter<MatrixTableModel> sorter = new TableRowSorter<>(tableModel);
     private final Set<String> revealed = new HashSet<>();
+    private final MatrixTableModel tableModel = new MatrixTableModel(revealed);
+    private final JBTable table = new JBTable(tableModel);
+    private final TableRowSorter<MatrixTableModel> sorter = new TableRowSorter<>(tableModel) {
+        /** Sorting would separate the variables from their group's heading. */
+        @Override
+        public boolean isSortable(int column) {
+            return !tableModel.grouped() && super.isSortable(column);
+        }
+    };
     private final SearchTextField search = new SearchTextField(false);
     private final JBCheckBox differentFilter = new JBCheckBox("Different");
     private final JBCheckBox missingFilter = new JBCheckBox("Missing");
@@ -119,8 +141,9 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
         this.composeFile = composeFile;
         this.ideEnvironment = ideEnvironment;
 
+        tableModel.setGrouped(settings.grouped());
         table.setRowSorter(sorter);
-        table.setDefaultRenderer(Object.class, new MatrixCellRenderer(revealed));
+        table.setDefaultRenderer(Object.class, new MatrixCellRenderer());
         table.setShowGrid(false);
         table.setCellSelectionEnabled(true);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
@@ -129,12 +152,16 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
+                if (clickedHeading(e)) {
+                    return;
+                }
                 if (e.getClickCount() == 2 && selectedCell() instanceof Matrix.Cell cell
                         && cell.variable() != null && cell.variable().winner() != null) {
                     navigate(cell.variable().winner().location());
                 }
             }
         });
+        toggleGroupsWithEnter();
         missingFilter.setToolTipText("Variables that are unset or absent in at least one service");
         search.addDocumentListener(new DocumentAdapter() {
             @Override
@@ -167,7 +194,10 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
         splitter.setSecondComponent(details);
 
         JPanel content = new JPanel(new BorderLayout());
-        content.add(header, BorderLayout.NORTH);
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(new InlineBanner(SCOPE_NOTICE, EditorNotificationPanel.Status.Info).showCloseButton(false), BorderLayout.NORTH);
+        top.add(header, BorderLayout.CENTER);
+        content.add(top, BorderLayout.NORTH);
         content.add(splitter, BorderLayout.CENTER);
         setContent(content);
         setToolbar(createToolbar().getComponent());
@@ -212,7 +242,12 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
                 "Let IntelliJ's own variables take part in interpolation. They can differ from your terminal's",
                 AllIcons.General.User, settings::useIdeEnvironment, this::setUseIdeEnvironment));
         group.addSeparator();
-        DumbAwareAction copy = action("Copy as Markdown", "Copy selected or visible rows, with sensitive values masked",
+        group.add(toggle("Group by Prefix", "Group variables whose names start the same way, such as DB_",
+                AllIcons.Actions.GroupByPrefix, settings::grouped, this::setGrouped));
+        group.add(action("Expand All", "Open every group", AllIcons.Actions.Expandall, this::expandAll, this::canFold));
+        group.add(action("Collapse All", "Close every group", AllIcons.Actions.Collapseall, this::collapseAll, this::canFold));
+        group.addSeparator();
+        DumbAwareAction copy = action("Copy as Markdown", "Copy the selected rows, or all that match the search and filters, with sensitive values masked",
                 AllIcons.Actions.Copy, this::copy);
         copy.registerCustomShortcutSet(CommonShortcuts.getCopy(), table, this);
         group.add(copy);
@@ -225,7 +260,17 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
     }
 
     private static DumbAwareAction action(String text, String description, Icon icon, Runnable runnable) {
+        return action(text, description, icon, runnable, () -> true);
+    }
+
+    private static DumbAwareAction action(
+            String text, String description, Icon icon, Runnable runnable, Supplier<Boolean> enabled) {
         return new DumbAwareAction(text, description, icon) {
+            @Override
+            public void update(@NotNull AnActionEvent e) {
+                e.getPresentation().setEnabled(enabled.get());
+            }
+
             @Override
             public void actionPerformed(@NotNull AnActionEvent e) {
                 runnable.run();
@@ -341,6 +386,7 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
     private void show(Result analysed) {
         result = analysed;
         tableModel.setMatrix(analysed.matrix());
+        sizeStatusColumn();
         applyFilters();
         explainSelection();
         updateInputsLabel(analysed);
@@ -384,19 +430,102 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
         if (unknownFilter.isSelected()) {
             statuses.add(Matrix.Status.UNKNOWN);
         }
+        boolean missing = missingFilter.isSelected();
+        tableModel.setFilter(row -> {
+            // Search names only, never values, so a search cannot confirm a secret.
+            if (!row.name().toLowerCase(Locale.ROOT).contains(query)) {
+                return false;
+            }
+            return statuses.isEmpty() && !missing
+                    || statuses.contains(row.status(tableModel.masked(row)))
+                    || missing && row.missingSomewhere();
+        }, !query.isEmpty());
         sorter.setRowFilter(new RowFilter<>() {
             @Override
             public boolean include(Entry<? extends MatrixTableModel, ? extends Integer> entry) {
-                Matrix.Row row = tableModel.row(entry.getIdentifier());
-                // Search names only, never values, so a search cannot confirm a secret.
-                if (!row.name().toLowerCase(Locale.ROOT).contains(query)) {
-                    return false;
-                }
-                return statuses.isEmpty() && !missingFilter.isSelected()
-                        || statuses.contains(row.status(row.sensitive() && !revealed.contains(row.name())))
-                        || missingFilter.isSelected() && row.missingSomewhere();
+                return tableModel.visible(entry.getIdentifier());
             }
         });
+        // Rows that stay visible can still change, such as the count in a group's heading.
+        table.repaint();
+    }
+
+    void setGrouped(boolean grouped) {
+        settings.setGrouped(grouped);
+        sorter.setSortKeys(null);
+        tableModel.setGrouped(grouped);
+        sizeStatusColumn();
+        applyFilters();
+        explainSelection();
+    }
+
+    /** Group summaries need more room than a single status. */
+    private void sizeStatusColumn() {
+        table.getColumnModel().getColumn(table.convertColumnIndexToView(tableModel.getColumnCount() - 1))
+                .setPreferredWidth(JBUI.scale(tableModel.grouped() ? 220 : 75));
+    }
+
+    /** A search opens every group, so there is nothing to open or close until it is cleared. */
+    private boolean canFold() {
+        return tableModel.grouped() && !tableModel.searching();
+    }
+
+    void expandAll() {
+        tableModel.expandAll();
+        applyFilters();
+    }
+
+    void collapseAll() {
+        tableModel.collapseAll();
+        applyFilters();
+    }
+
+    private void toggle(VariableGroup group) {
+        if (canFold()) {
+            tableModel.toggle(group);
+            applyFilters();
+        }
+    }
+
+    /** Opens or closes a group by a click on its arrow or a double-click elsewhere, as in IntelliJ's trees. */
+    private boolean clickedHeading(MouseEvent e) {
+        int row = table.rowAtPoint(e.getPoint());
+        int column = table.columnAtPoint(e.getPoint());
+        VariableGroup group = row < 0 || column < 0 ? null : tableModel.heading(table.convertRowIndexToModel(row));
+        if (group == null) {
+            return false;
+        }
+        boolean onArrow = table.convertColumnIndexToModel(column) == 0
+                && e.getX() - table.getCellRect(row, column, false).x <= JBUI.scale(20);
+        if (e.getButton() == MouseEvent.BUTTON1 && (onArrow || e.getClickCount() == 2)) {
+            toggle(group);
+        }
+        return true;
+    }
+
+    /** Enter opens or closes the selected group. On a variable it keeps its usual meaning. */
+    private void toggleGroupsWithEnter() {
+        KeyStroke enter = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0);
+        InputMap keys = table.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+        Object usualKey = keys.get(enter);
+        Action usual = usualKey == null ? null : table.getActionMap().get(usualKey);
+        keys.put(enter, TOGGLE_GROUP);
+        table.getActionMap().put(TOGGLE_GROUP, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                VariableGroup group = selectedHeading();
+                if (group != null) {
+                    toggle(group);
+                } else if (usual != null) {
+                    usual.actionPerformed(e);
+                }
+            }
+        });
+    }
+
+    private @Nullable VariableGroup selectedHeading() {
+        int row = table.getSelectedRow();
+        return row < 0 || row >= table.getRowCount() ? null : tableModel.heading(table.convertRowIndexToModel(row));
     }
 
     private @Nullable Matrix.Cell selectedCell() {
@@ -408,6 +537,15 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
 
     private void explainSelection() {
         explanationModel.clear();
+        VariableGroup group = selectedHeading();
+        if (group != null) {
+            explanationModel.addElement(new Explanation.Line(
+                    group.rows().size() + " variables with names starting with " + group.prefix(), null));
+            explanationModel.addElement(new Explanation.Line(tableModel.summary(group), null));
+            explanationModel.addElement(new Explanation.Line(
+                    "Grouped by name only. Docker Compose does not treat them as related", null));
+            return;
+        }
         Matrix.Cell cell = selectedCell();
         if (cell != null) {
             Matrix.Row row = tableModel.row(table.convertRowIndexToModel(table.getSelectedRow()));
@@ -432,6 +570,7 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
             settings.setComposeFile(composeFile);
             interpolationFiles.clear();
             revealed.clear();
+            tableModel.expandAll();
             refresh();
         }
     }
@@ -480,19 +619,22 @@ final class ComposeTracePanel extends SimpleToolWindowPanel implements Disposabl
 
     void copy() {
         int[] selected = table.getSelectedRows();
-        List<Matrix.Row> rows = new ArrayList<>();
+        // A heading stands for its group, so a closed group is not silently left out. A variable is copied once.
+        Set<Matrix.Row> rows = new LinkedHashSet<>();
         for (int i = 0; i < (selected.length > 0 ? selected.length : table.getRowCount()); i++) {
-            rows.add(tableModel.row(table.convertRowIndexToModel(selected.length > 0 ? selected[i] : i)));
+            rows.addAll(tableModel.matchingRows(table.convertRowIndexToModel(selected.length > 0 ? selected[i] : i)));
         }
         if (!rows.isEmpty()) {
-            CopyPasteManager.getInstance().setContents(new StringSelection(MatrixReport.markdown(tableModel.services(), rows)));
+            CopyPasteManager.getInstance().setContents(
+                    new StringSelection(MatrixReport.markdown(tableModel.services(), List.copyOf(rows))));
         }
     }
 
     void toggleReveal() {
         for (int viewRow : table.getSelectedRows()) {
             Matrix.Row row = tableModel.row(table.convertRowIndexToModel(viewRow));
-            if (row.sensitive() && !revealed.remove(row.name())) {
+            // A heading is skipped: revealing must name each variable, not a group that may be closed.
+            if (row != null && row.sensitive() && !revealed.remove(row.name())) {
                 revealed.add(row.name());
             }
         }

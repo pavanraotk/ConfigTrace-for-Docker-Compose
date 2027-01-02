@@ -1,11 +1,13 @@
 package io.github.pavanraotk.configtrace.compose.intellij;
 
 import com.intellij.ui.JBColor;
+import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
 import io.github.pavanraotk.configtrace.compose.core.report.Matrix;
+import io.github.pavanraotk.configtrace.compose.core.report.VariableGroup;
 import java.awt.Component;
 import java.awt.Font;
-import java.util.Set;
+import javax.swing.BorderFactory;
 import javax.swing.JTable;
 import javax.swing.table.DefaultTableCellRenderer;
 
@@ -15,10 +17,7 @@ final class MatrixCellRenderer extends DefaultTableCellRenderer {
     private static final JBColor DIFFERENT = new JBColor(0xFFF1D6, 0x4A3F26);
     private static final JBColor WARNING = new JBColor(0xC7222D, 0xFF6B68);
 
-    private final Set<String> revealed;
-
-    MatrixCellRenderer(Set<String> revealed) {
-        this.revealed = revealed;
+    MatrixCellRenderer() {
         // Values come from project files: never let Swing interpret them as HTML.
         putClientProperty("html.disable", Boolean.TRUE);
     }
@@ -30,9 +29,21 @@ final class MatrixCellRenderer extends DefaultTableCellRenderer {
         MatrixTableModel model = (MatrixTableModel) table.getModel();
         int modelRow = table.convertRowIndexToModel(viewRow);
         Matrix.Row row = model.row(modelRow);
-        Matrix.Cell cell = model.cellAt(modelRow, table.convertColumnIndexToModel(viewColumn));
+        int column = table.convertColumnIndexToModel(viewColumn);
 
-        boolean masked = row.sensitive() && !revealed.contains(row.name());
+        // One component draws every cell, so each call starts from a clean state.
+        setIcon(null);
+        VariableGroup group = model.heading(modelRow);
+        if (group != null) {
+            renderHeading(table, model, group, column, isSelected);
+            return this;
+        }
+        if (column == 0 && model.insideGroup(modelRow)) {
+            setBorder(BorderFactory.createCompoundBorder(getBorder(), JBUI.Borders.emptyLeft(20)));
+        }
+        Matrix.Cell cell = model.cellAt(modelRow, column);
+
+        boolean masked = model.masked(row);
         Matrix.Status status = row.status(masked);
 
         setFont(table.getFont());
@@ -42,7 +53,7 @@ final class MatrixCellRenderer extends DefaultTableCellRenderer {
             setBackground(status == Matrix.Status.DIFFERENT ? DIFFERENT : table.getBackground());
         }
         if (cell == null) {
-            if (model.isStatusColumn(table.convertColumnIndexToModel(viewColumn))) {
+            if (model.isStatusColumn(column)) {
                 setText(status.label());
             }
             return this;
@@ -59,5 +70,17 @@ final class MatrixCellRenderer extends DefaultTableCellRenderer {
                     + (cell.variable().winner() == null ? "" : " · " + cell.variable().winner().location()));
         }
         return this;
+    }
+
+    private void renderHeading(JTable table, MatrixTableModel model, VariableGroup group, int column, boolean isSelected) {
+        setFont(column == 0 ? table.getFont().deriveFont(Font.BOLD) : table.getFont());
+        setToolTipText(model.summary(group));
+        if (!isSelected) {
+            setForeground(table.getForeground());
+            setBackground(table.getBackground());
+        }
+        if (column == 0) {
+            setIcon(model.expanded(group) ? UIUtil.getTreeExpandedIcon() : UIUtil.getTreeCollapsedIcon());
+        }
     }
 }

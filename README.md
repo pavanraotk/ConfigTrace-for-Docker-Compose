@@ -18,7 +18,7 @@ Select a value to see the declaration that wins and every one it overrides, acro
 
 ```text
 LOG_LEVEL → api: DEBUG
-Verified by Docker Compose
+Value verified by Docker Compose. Sources are ConfigTrace's own analysis
 Winner: compose.yaml:8  environment: DEBUG
 Overridden: api.env:1  env_file: WARN
 Overridden: common.env:1  env_file: INFO
@@ -63,6 +63,7 @@ The container receives `APP_PORT`, but the Compose file never sees it. ConfigTra
 - **Override files:** `compose.override.yaml` is merged as `docker compose up` does. You can turn this off.
 - **Your choice of inputs:** use the default `.env` or pick other interpolation files. IntelliJ's own environment variables are left out unless you opt in.
 - **Search and filters:** search by name, or show only different, missing or unknown values.
+- **Group by prefix:** optionally group variables such as `DB_HOST` and `DB_PASSWORD` under `DB_*`. A closed group still shows how many of its variables are different, missing, unknown, masked or not verified. Grouping goes by name only; Compose does not treat the variables as related.
 - **Masked by default:** values with sensitive names, and values built from them, are hidden. You can reveal them, but copied rows stay masked.
 - **Copy as Markdown:** paste rows straight into a pull request.
 
@@ -89,6 +90,7 @@ All examples use the synthetic project in [`fixtures/two-service`](fixtures/two-
 - It reads saved files. Unsaved changes are flagged, not included.
 - Services with inactive profiles are shown but not verified.
 - Without Docker Compose installed, values are shown but not verified.
+- A notice at the top of the tool window states what the analysis does not cover.
 - Defaults built into an image, changes made by an entrypoint and `docker compose run -e` are not covered.
 - Secrets are detected by variable name, such as `password`, `token` or `api_key`. A secret with an unusual name is not masked.
 

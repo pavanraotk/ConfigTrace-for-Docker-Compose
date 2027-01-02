@@ -12,6 +12,7 @@ final class TraceSettings {
     private static final String FILE = PREFIX + "file";
     private static final String OVERRIDE = PREFIX + "includeOverride";
     private static final String IDE_ENVIRONMENT = PREFIX + "useIdeEnvironment";
+    private static final String GROUPED = PREFIX + "groupByPrefix";
 
     private final PropertiesComponent properties;
 
@@ -43,5 +44,13 @@ final class TraceSettings {
 
     void setUseIdeEnvironment(boolean use) {
         properties.setValue(IDE_ENVIRONMENT, use, false);
+    }
+
+    boolean grouped() {
+        return properties.getBoolean(GROUPED, false);
+    }
+
+    void setGrouped(boolean grouped) {
+        properties.setValue(GROUPED, grouped, false);
     }
 }
