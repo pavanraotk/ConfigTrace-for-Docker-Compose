@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -119,10 +120,27 @@ public final class ComposeCli {
         } catch (IOException | CompletionException e) {
             return Output.failed(NativeResult.Failure.UNREADABLE_OUTPUT);
         } finally {
-            // docker runs compose as a child process, so stop that as well.
-            process.descendants().forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly();
+            stop(process);
         }
+    }
+
+    /**
+     * Stops docker, and compose, which docker runs as a child process, if docker is still running. Once a process has ended,
+     * its number says nothing: Windows reuses numbers, and remembers a parent's number after the parent is gone. Java would
+     * then report unrelated programs, whose dead parent once had this number, as descendants.
+     */
+    static void stop(Process process) {
+        Instant started = process.info().startInstant().orElse(null);
+        if (!process.isAlive()) {
+            return;
+        }
+        if (started != null) {
+            // Checked again here, because docker may end at any moment.
+            process.descendants()
+                    .filter(child -> child.info().startInstant().map(each -> !each.isBefore(started)).orElse(false))
+                    .forEach(ProcessHandle::destroyForcibly);
+        }
+        process.destroyForcibly();
     }
 
     private static CompletableFuture<String> read(InputStream stream) {
